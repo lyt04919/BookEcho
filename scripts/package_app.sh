@@ -2,24 +2,23 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SWIFT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-ROOT_DIR="$(cd "$SWIFT_DIR/.." && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 APP_NAME="BookEcho"
 BUNDLE_ID="com.bookecho.swift"
 VERSION="1.0.0"
 
 echo "==> Building BookEcho (Release)..."
-cd "$SWIFT_DIR"
+cd "$ROOT_DIR"
 swift build -c release
 
-BIN_PATH="$SWIFT_DIR/.build/release/$APP_NAME"
+BIN_PATH="$ROOT_DIR/.build/release/$APP_NAME"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: Release binary not found at $BIN_PATH"
   exit 1
 fi
 
-APP_BUNDLE="$SWIFT_DIR/dist/${APP_NAME}.app"
+APP_BUNDLE="$ROOT_DIR/dist/${APP_NAME}.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -31,12 +30,12 @@ cp "$BIN_PATH" "$MACOS_DIR/$APP_NAME"
 chmod +x "$MACOS_DIR/$APP_NAME"
 strip -S -x "$MACOS_DIR/$APP_NAME" || true
 
-if [[ -f "$ROOT_DIR/build/icon.icns" ]]; then
-  cp "$ROOT_DIR/build/icon.icns" "$RESOURCES_DIR/AppIcon.icns"
+if [[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]]; then
+  cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
-if [[ -f "$ROOT_DIR/src/assets/icon.png" ]]; then
-  cp "$ROOT_DIR/src/assets/icon.png" "$RESOURCES_DIR/brand-icon.png"
+if [[ -f "$ROOT_DIR/Resources/brand-icon.png" ]]; then
+  cp "$ROOT_DIR/Resources/brand-icon.png" "$RESOURCES_DIR/brand-icon.png"
 fi
 
 cat > "$CONTENTS_DIR/Info.plist" <<EOF

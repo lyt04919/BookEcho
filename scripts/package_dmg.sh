@@ -2,13 +2,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SWIFT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-DIST_DIR="$SWIFT_DIR/dist"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+DIST_DIR="$ROOT_DIR/dist"
 
 APP_NAME="BookEcho"
 VERSION="1.0.0"
 ARCH="$(uname -m)"
-DMG_PATH="$DIST_DIR/${APP_NAME}-${VERSION}-${ARCH}.dmg"
+DMG_PATH="$DIST_DIR/${APP_NAME}-${VERSION}-Swift-${ARCH}.dmg"
 
 "$SCRIPT_DIR/package_app.sh"
 

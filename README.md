@@ -1,8 +1,10 @@
 # BookEcho — 个人读书精华馆
 
-> 专为 macOS **Apple Books** 打造的本地优先（Local-first）高亮沉淀、跨书知识网络与阅读洞察桌面工作室。
+> 专为 macOS **Apple Books** 打造的原生（Swift + SwiftUI）本地优先高亮沉淀、跨书知识网络与阅读洞察桌面工作室。
 
 BookEcho 通过安全只读快照机制读取本机 Apple Books 容器数据库与本地 EPUB 资源，将分散在各本书籍中的划线高亮、想法批注、阅读时长与年度目标汇聚于一处，帮助你把碎片划线转化为可检索、可关联、可导出的长期知识资产。
+
+> 历史 Electron 版本源码已归档至 Git 标签 `v1.0.0-electron`，主分支仅维护纯原生 Swift 版本。
 
 ---
 
@@ -34,19 +36,13 @@ BookEcho 通过安全只读快照机制读取本机 Apple Books 容器数据库�
 
 ## 技术栈与架构
 
-### 原生 macOS Swift 版本（`swift/`，推荐发行版）
-- **桌面端框架**：Swift + SwiftUI + AppKit（macOS 14.0+，零第三方依赖）
-- **系统底层库**：原生链接 macOS 系统 `libsqlite3` 与 `zlib`，Bundle 体积约 10 MB
-- **核心模块（`BookEchoCore`）**：`SnapshotSyncer`、`ReadingStatsSyncer`、`EpubContextEngine`、`UserVaultDb`、`MarkdownExporter`
-
-### Electron 参考版本（仓库根目录）
-- **桌面端容器**：Electron 33（严格 `contextIsolation: true`、`nodeIntegration: false` 安全隔离）
-- **前端界面**：React 18 + TypeScript 5 + Tailwind CSS 3 + Lucide Icons
-- **数据层与解析引擎**：
+- **桌面端框架**：Swift 5.10 + SwiftUI + AppKit（macOS 14.0+，零第三方依赖）
+- **系统底层库**：原生链接 macOS 系统 `libsqlite3` 与 `zlib`，`.app` Bundle 约 `4.4 MB`，`.dmg` 约 `3.2 MB`
+- **核心模块（`Sources/BookEchoCore`）**：
   - `SnapshotSyncer`：通过快照复制（含 WAL/SHM）安全只读提取 `BKLibrary` 与 `AEAnnotation`
   - `ReadingStatsSyncer`：解码 Apple `BooksMessages.sqlite` 与 `CRDTModelSync-ReadingHistoryModel`（Protobuf CRDT）
-  - `EpubContextEngine`：基于 `adm-zip` 与 `fast-xml-parser` 解析 EPUB 目录、封面与上下文语境
-  - `UserVaultDb`：本地 `better-sqlite3` 存储用户的自定义思考批注、星标、标签、配色语义与偏好设置
+  - `EpubContextEngine`：基于自研 `MiniZipReader` 解析 EPUB 目录、封面与上下文语境
+  - `UserVaultDb`：本地 SQLite 存储用户的自定义思考批注、星标、标签、配色语义与偏好设置
   - `MarkdownExporter`：格式化单书与精选合集导出
 
 ---
@@ -62,36 +58,19 @@ BookEcho 通过安全只读快照机制读取本机 Apple Books 容器数据库�
 
 ### 环境要求
 
-- macOS（读取 Apple Books 本地数据库）
-- Node.js 18+
+- macOS 14.0+（Xcode 15+ / Apple Swift 5.10+）
 
-### 原生 Swift 版命令（`swift/`）
-
-```bash
-# 运行 Swift 核心模块单元测试
-cd swift && swift test
-
-# 构建并打包为 BookEcho.app（输出至 swift/dist/BookEcho.app）
-cd swift && ./scripts/package_app.sh
-```
-
-### Electron 版常用命令
+### 常用命令
 
 ```bash
-# 安装依赖
-npm install
+# 运行核心模块单元测试
+swift test
 
-# 启动本地开发模式（Vite + Electron）
-npm run dev
+# 构建并打包为 BookEcho.app（输出至 dist/BookEcho.app）
+./scripts/package_app.sh
 
-# 运行全量单元测试与集成测试
-npm test
-
-# TypeScript 类型检查与生产构建
-npm run build
-
-# 打包为 macOS 安装包（dmg / zip，输出至 release/）
-npm run package
+# 构建并打包为 macOS 安装镜像（输出至 dist/BookEcho-1.0.0-Swift-arm64.dmg）
+./scripts/package_dmg.sh
 ```
 
 ---
