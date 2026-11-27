@@ -130,4 +130,37 @@ describe('EpubContextEngine & Paragraph Context Extractor', () => {
     expect(coverZip).not.toBeNull();
     expect(coverZip).toMatch(/^data:image\/jpeg;base64,/);
   });
+
+  it('should decode HTML typography entities and preserve nested paragraphs inside li/blockquote', () => {
+    const nestedEpub = path.join(tempDir, 'nested.epub');
+    fs.mkdirSync(path.join(nestedEpub, 'META-INF'), { recursive: true });
+    fs.mkdirSync(path.join(nestedEpub, 'OEBPS', 'images'), { recursive: true });
+    fs.writeFileSync(
+      path.join(nestedEpub, 'META-INF', 'container.xml'),
+      `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+    );
+    fs.writeFileSync(
+      path.join(nestedEpub, 'OEBPS', 'content.opf'),
+      `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="cov" href="images/my%20cover.png" properties="cover-image" media-type="image/png"/></manifest><spine><itemref idref="c1"/></spine></package>`
+    );
+    fs.writeFileSync(path.join(nestedEpub, 'OEBPS', 'images', 'my cover.png'), Buffer.from('pngbytes'));
+    fs.writeFileSync(
+      path.join(nestedEpub, 'OEBPS', 'ch1.xhtml'),
+      `<html><body><ul><li><p>&ldquo;第一条嵌套引用&rdquo;&mdash;&mdash;前半句</p><p>第二段嵌套说明&#8230;后半句</p></li></ul><blockquote><p>引用后的结语</p></blockquote></body></html>`
+    );
+
+    const ctx = engine.extractParagraphContext(nestedEpub, 'epubcfi(/6/2[c1]!/4/2)', '第二段嵌套说明…后半句');
+    expect(ctx.available).toBe(true);
+    expect(ctx.beforeParagraphs.some(p => p.includes('“第一条嵌套引用”——前半句'))).toBe(true);
+    expect(ctx.currentParagraph).toContain('第二段嵌套说明…后半句');
+    expect(ctx.afterParagraphs.some(p => p.includes('引用后的结语'))).toBe(true);
+
+    // URL-encoded cover href should decode cleanly
+    const cover = engine.extractCover(nestedEpub);
+    expect(cover).toMatch(/^data:image\/png;base64,/);
+
+    // Missing OPF/DRM returns resolved: false
+    const noOpf = engine.resolveChapter(path.join(tempDir, 'missing.epub'), 'epubcfi(/6/2!/4/2)');
+    expect(noOpf.resolved).toBe(false);
+  });
 });

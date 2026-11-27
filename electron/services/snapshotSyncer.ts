@@ -4,13 +4,25 @@ import path from 'path';
 import os from 'os';
 import { BookItem, AnnotationItem, HighlightColor } from '../types/ipc';
 
+/** Apple CoreData 时间戳基准偏移量（2001-01-01T00:00:00Z 对应的 Unix 秒数） */
 export const COREDATA_OFFSET_SECONDS = 978307200;
 
+/**
+ * 将 Apple CoreData 秒级时间戳转换为标准 Unix 毫秒时间戳。
+ * @param coreDataSeconds CoreData 时间戳（秒）
+ * @returns Unix 毫秒时间戳；若输入为空则返回 `null`
+ */
 export function coreDataToUnixMs(coreDataSeconds: number | null | undefined): number | null {
   if (coreDataSeconds === null || coreDataSeconds === undefined) return null;
   return Math.round((coreDataSeconds + COREDATA_OFFSET_SECONDS) * 1000);
 }
 
+/**
+ * 将 Apple Books 数据库中的高亮样式编号与下划线标志映射为语义色键名。
+ * @param style `ZANNOTATIONSTYLE` 样式值
+ * @param isUnderline `ZANNOTATIONISUNDERLINE` 下划线标志（`1` 表示下划线）
+ * @returns 对应的 `HighlightColor` 键名
+ */
 export function mapStyleToColorKey(style: number, isUnderline: number): HighlightColor {
   if (isUnderline === 1) return 'underline';
   switch (style) {
@@ -29,6 +41,64 @@ export interface SyncerOptions {
   cacheDir: string;
 }
 
+function hasSqliteWithPrefix(dir: string, prefix: string): boolean {
+  try {
+    return fs.readdirSync(dir).some(f => f.startsWith(prefix) && f.endsWith('.sqlite'));
+  } catch (err: any) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+      return false;
+    }
+    throw err;
+  }
+}
+
+/**
+ * 智能识别用户选择的 Apple Books 数据目录结构：
+ * 支持 Documents / com.apple.iBooksX / Data / BKLibrary / AEAnnotation / 平铺备份目录
+ */
+export function resolveAppleBooksDirs(selectedDir: string): { bkDir: string; aeDir: string } {
+  const candidates = [
+    selectedDir,
+    path.join(selectedDir, 'Documents'),
+    path.join(selectedDir, 'Data', 'Documents')
+  ];
+
+  for (const base of candidates) {
+    const subBk = path.join(base, 'BKLibrary');
+    const subAe = path.join(base, 'AEAnnotation');
+    if (hasSqliteWithPrefix(subBk, 'BKLibrary') || hasSqliteWithPrefix(subAe, 'AEAnnotation')) {
+      return { bkDir: subBk, aeDir: subAe };
+    }
+  }
+
+  const baseName = path.basename(selectedDir);
+  if (baseName === 'BKLibrary' || hasSqliteWithPrefix(selectedDir, 'BKLibrary')) {
+    if (hasSqliteWithPrefix(selectedDir, 'AEAnnotation')) {
+      return { bkDir: selectedDir, aeDir: selectedDir };
+    }
+    return {
+      bkDir: selectedDir,
+      aeDir: path.join(path.dirname(selectedDir), 'AEAnnotation')
+    };
+  }
+
+  if (baseName === 'AEAnnotation' || hasSqliteWithPrefix(selectedDir, 'AEAnnotation')) {
+    return {
+      bkDir: path.join(path.dirname(selectedDir), 'BKLibrary'),
+      aeDir: selectedDir
+    };
+  }
+
+  return {
+    bkDir: path.join(selectedDir, 'BKLibrary'),
+    aeDir: path.join(selectedDir, 'AEAnnotation')
+  };
+}
+
+/**
+ * Apple Books 原生 SQLite 数据库只读快照同步器。
+ * 通过复制源库及 WAL/SHM 文件到本地缓存目录，避免直接锁定 Apple Books 正在使用的数据库。
+ */
 export class SnapshotSyncer {
   private cacheDir: string;
   private bkDir: string;
@@ -50,10 +120,17 @@ export class SnapshotSyncer {
   }
 
   private findDatabaseFile(dir: string, prefix: string): string | null {
-    if (!fs.existsSync(dir)) return null;
-    const files = fs.readdirSync(dir);
-    const dbFile = files.find(f => f.startsWith(prefix) && f.endsWith('.sqlite'));
-    return dbFile ? path.join(dir, dbFile) : null;
+    try {
+      const files = fs.readdirSync(dir);
+      const dbFile = files.find(f => f.startsWith(prefix) && f.endsWith('.sqlite'));
+      return dbFile ? path.join(dir, dbFile) : null;
+    } catch (err: any) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+        return null;
+      }
+      // 保留 EPERM / EACCES 等权限错误，确保上层能够触发 macOS 授权引导
+      throw err;
+    }
   }
 
   private getSourceSignature(sourceDbPath: string): string {
@@ -117,6 +194,11 @@ export class SnapshotSyncer {
     return targetDbPath;
   }
 
+  /**
+   * 从 Apple Books `BKLibrary` 与 `AEAnnotation` 快照中提取所有有效图书及其高亮数量。
+   * @returns 按最近打开时间倒序排列的图书列表
+   * @throws 当 macOS 拒绝访问受保护目录（如 `EPERM`/`EACCES`）时向上抛出系统错误
+   */
   public extractBooks(): BookItem[] {
     const sourceBk = this.findDatabaseFile(this.bkDir, 'BKLibrary');
     if (!sourceBk) return [];
@@ -178,10 +260,20 @@ export class SnapshotSyncer {
     }));
   }
 
+  /**
+   * 同步并获取书架图书列表（`extractBooks` 的语义别名）。
+   * @returns 图书列表
+   */
   public syncAndGetBooks(): BookItem[] {
     return this.extractBooks();
   }
 
+  /**
+   * 从 Apple Books `AEAnnotation` 快照中提取未删除的有效高亮与批注记录。
+   * @param assetId 可选，仅筛选指定书籍的 `ZANNOTATIONASSETID`
+   * @returns 原始高亮与批注列表
+   * @throws 当 macOS 拒绝访问受保护目录时向上抛出系统错误
+   */
   public extractAnnotations(assetId?: string): AnnotationItem[] {
     const sourceAe = this.findDatabaseFile(this.aeDir, 'AEAnnotation');
     if (!sourceAe) return [];
@@ -237,6 +329,11 @@ export class SnapshotSyncer {
     }));
   }
 
+  /**
+   * 获取原始高亮与批注列表（`extractAnnotations` 的语义别名）。
+   * @param assetId 可选图书 ID
+   * @returns 原始高亮与批注列表
+   */
   public getRawAnnotations(assetId?: string): AnnotationItem[] {
     return this.extractAnnotations(assetId);
   }

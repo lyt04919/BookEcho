@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BookItem,
   AnnotationItem,
@@ -67,6 +67,12 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
   const [onlyWithNotes, setOnlyWithNotes] = useState(false);
   const [onlyStarred, setOnlyStarred] = useState(false);
   const [sortBy, setSortBy] = useState<'recent' | 'book'>('recent');
+  const [visibleCount, setVisibleCount] = useState(30);
+
+  // 切换检索词或筛选条件时重置分页窗口
+  useEffect(() => {
+    setVisibleCount(30);
+  }, [searchKeyword, selectedBookId, selectedColor, selectedTag, onlyWithNotes, onlyStarred, sortBy]);
 
   // 合并全量笔记与 IPC 搜索结果（按 uuid 去重）
   const sourceMap = new Map<string, AnnotationItem>();
@@ -95,6 +101,27 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
   );
 
   // 组合过滤与排序
+  const matchesKeyword = (a: AnnotationItem, query: string): boolean => {
+    const book = bookMap.get(a.assetId);
+    const bookTitle = (a.bookTitle || book?.title || '').toLowerCase();
+    const chapterTitle = (a.chapterTitle || '').toLowerCase();
+    const selText = (a.selectedText || '').toLowerCase();
+    const repText = (a.representativeText || '').toLowerCase();
+    const noteText = (a.note || '').toLowerCase();
+    const customText = (a.customNote || '').toLowerCase();
+    const tagMatch = (a.tags || []).some(t => t.toLowerCase().includes(query));
+
+    return (
+      selText.includes(query) ||
+      repText.includes(query) ||
+      noteText.includes(query) ||
+      customText.includes(query) ||
+      bookTitle.includes(query) ||
+      chapterTitle.includes(query) ||
+      tagMatch
+    );
+  };
+
   const searchResultUuids = new Set((searchResults || []).map(r => r.uuid));
   const rawList = sourceAnnotations.filter(a => {
     if (selectedBookId !== 'all' && a.assetId !== selectedBookId) return false;
@@ -104,23 +131,8 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
     if (onlyWithNotes && !Boolean(a.note?.trim() || a.customNote?.trim())) return false;
 
     if (kw) {
-      if (searchResultUuids.has(a.uuid)) return true;
-      const book = bookMap.get(a.assetId);
-      const bookTitle = (a.bookTitle || book?.title || '').toLowerCase();
-      const chapterTitle = (a.chapterTitle || '').toLowerCase();
-      const selText = (a.selectedText || '').toLowerCase();
-      const noteText = (a.note || '').toLowerCase();
-      const customText = (a.customNote || '').toLowerCase();
-      const tagMatch = (a.tags || []).some(t => t.toLowerCase().includes(kw));
-
-      return (
-        selText.includes(kw) ||
-        noteText.includes(kw) ||
-        customText.includes(kw) ||
-        bookTitle.includes(kw) ||
-        chapterTitle.includes(kw) ||
-        tagMatch
-      );
+      // 对 searchResultUuids 同样校验当前关键词，杜绝 250ms 防抖窗口内旧词结果闪烁
+      return matchesKeyword(a, kw) || (searchResultUuids.has(a.uuid) && matchesKeyword(a, kw));
     }
 
     return true;
@@ -138,7 +150,9 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
             (a.modificationDateMs || a.creationDateMs || 0)
         );
 
-  const displayedResults = hasActiveFilter ? filteredResults : filteredResults.slice(0, 20);
+  const displayedResults = hasActiveFilter
+    ? filteredResults.slice(0, visibleCount)
+    : filteredResults.slice(0, 20);
   const matchedBookCount = new Set(filteredResults.map(r => r.assetId)).size;
 
   const handleResetAll = () => {
@@ -151,10 +165,10 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col p-8 overflow-y-auto bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
-      {/* 1. 顶部标题与大尺寸智能搜索框 */}
-      <div className="max-w-4xl w-full mb-6">
-        <div className="flex items-center justify-between mb-4 app-drag">
+    <div className="flex-1 flex flex-col overflow-hidden bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
+      {/* 顶部标题栏（固定非滚动，支持窗口拖拽） */}
+      <div className="flex-shrink-0 px-8 pt-8 pb-4 app-drag">
+        <div className="max-w-4xl w-full flex items-center justify-between">
           <div>
             <h1 className="font-serif text-3xl font-bold text-paper-text dark:text-night-text flex items-center gap-2.5">
               <Search className="w-7 h-7 text-paper-terracotta dark:text-night-terracotta" />
@@ -165,8 +179,12 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
             </p>
           </div>
         </div>
+      </div>
 
-        {/* 主搜索框 */}
+      <div className="flex-1 overflow-y-auto px-8 pb-8">
+        {/* 1. 大尺寸智能搜索框 */}
+        <div className="max-w-4xl w-full mb-6">
+          {/* 主搜索框 */}
         <div className="relative">
           <Search className="w-4 h-4 absolute left-4 top-3.5 text-paper-muted dark:text-night-muted" />
           <input
@@ -418,6 +436,19 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
             );
           })
         )}
+
+        {hasActiveFilter && filteredResults.length > displayedResults.length && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount(prev => prev + 30)}
+              className="px-4 py-2 rounded-xl border border-paper-border dark:border-night-border bg-paper-card dark:bg-night-card text-xs font-medium text-paper-muted dark:text-night-muted hover:text-paper-terracotta dark:hover:text-night-terracotta hover:border-paper-terracotta transition-colors shadow-2xs"
+            >
+              加载更多结果（已显示 {displayedResults.length} / {filteredResults.length} 条）
+            </button>
+          </div>
+        )}
+      </div>
       </div>
     </div>
   );

@@ -57,9 +57,7 @@ describe('App State and Orchestration', () => {
     creationDateMs: 1700000100000,
     modificationDateMs: 1700000200000,
     isStarred: true,
-    tags: ['思维', '商业'],
-    reviewCount: 2,
-    reviewStatus: 'active'
+    tags: ['思维', '商业']
   };
 
   it('should render default bookshelf view with window drag regions when no error exists', () => {

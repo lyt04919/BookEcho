@@ -1,7 +1,8 @@
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
-import { SnapshotSyncer } from './services/snapshotSyncer';
+import { pathToFileURL } from 'url';
+import { SnapshotSyncer, resolveAppleBooksDirs } from './services/snapshotSyncer';
 import { ReadingStatsSyncer } from './services/readingStatsSyncer';
 import { UserVaultDb } from './services/userVaultDb';
 import { EpubContextEngine } from './services/epubContextEngine';
@@ -14,6 +15,10 @@ let readingStatsSyncer: ReadingStatsSyncer;
 let vault: UserVaultDb;
 let epubEngine: EpubContextEngine;
 
+/**
+ * 初始化主进程核心服务实例（用户扩展库、EPUB 上下文引擎、Apple Books 快照同步器及阅读统计同步器）。
+ * 当用户在设置中更改自定义 Apple Books 数据目录时也会重新调用此函数以刷新数据源。
+ */
 function initializeServices() {
   if (vault) {
     try {
@@ -31,14 +36,19 @@ function initializeServices() {
   epubEngine = new EpubContextEngine();
 
   const customDir = vault.getSetting('custom_apple_books_dir');
+  const resolvedCustomDirs = customDir ? resolveAppleBooksDirs(customDir) : null;
   syncer = new SnapshotSyncer({
     cacheDir,
-    customBkDir: customDir ? path.join(customDir, 'BKLibrary') : undefined,
-    customAeDir: customDir ? path.join(customDir, 'AEAnnotation') : undefined
+    customBkDir: resolvedCustomDirs?.bkDir,
+    customAeDir: resolvedCustomDirs?.aeDir
   });
   readingStatsSyncer = new ReadingStatsSyncer({ cacheDir });
 }
 
+/**
+ * 注册渲染进程与主进程之间的全部 IPC 通信处理器。
+ * 涵盖书架读取、批注检索、EPUB 上下文解析、用户元数据/标签管理、阅读统计、系统设置及 Markdown 导出。
+ */
 function registerIpcHandlers() {
   ipcMain.handle('books:getAll', async () => {
     const books = syncer.extractBooks();
@@ -69,15 +79,23 @@ function registerIpcHandlers() {
       const tags = allTags.get(item.uuid) || [];
       const book = targetBook || bookMap.get(item.assetId);
 
-      // 若未解析过章节，尝试通过 EPUB 解析
-      let chapterTitle = meta?.resolvedChapter || item.chapterTitle;
-      let sortIndex = meta?.sortIndex || item.sortIndex;
+      const isFallbackChapter = (t?: string | null) =>
+        !t || t === '默认章节' || t === '正文' || t === '未命名章节';
 
-      if ((!meta?.resolvedChapter || meta.resolvedChapter === '默认章节') && book?.epubPath) {
+      // 若未解析过有效章节，尝试通过 EPUB 解析（绝不用“正文/未命名章节”兜底覆写 Apple Books 原生章节标题）
+      let chapterTitle = meta?.resolvedChapter || item.chapterTitle;
+      let sortIndex = meta?.sortIndex ?? item.sortIndex;
+
+      if (isFallbackChapter(meta?.resolvedChapter) && book?.epubPath) {
         const resolved = epubEngine.resolveChapter(book.epubPath, item.locationCfi);
-        chapterTitle = resolved.chapterTitle;
-        sortIndex = resolved.sortIndex;
-        vault.updateAnnotationMeta(item.uuid, { resolvedChapter: chapterTitle, sortIndex });
+        if (resolved.resolved) {
+          chapterTitle = resolved.chapterTitle;
+          sortIndex = resolved.sortIndex;
+          vault.updateAnnotationMeta(item.uuid, { resolvedChapter: chapterTitle, sortIndex });
+        } else if (!isFallbackChapter(item.chapterTitle)) {
+          chapterTitle = item.chapterTitle;
+          sortIndex = item.sortIndex;
+        }
       }
 
       return {
@@ -88,9 +106,6 @@ function registerIpcHandlers() {
         sortIndex,
         customNote: meta?.customNote || '',
         isStarred: meta?.isStarred || false,
-        reviewStatus: meta?.reviewStatus || 'active',
-        reviewCount: meta?.reviewCount || 0,
-        lastReviewedAtMs: meta?.lastReviewedAtMs || null,
         tags
       };
     }).sort((a, b) => {
@@ -234,40 +249,6 @@ function registerIpcHandlers() {
     vault.deleteGlobalTag(tag);
   });
 
-  ipcMain.handle('review:getQueue', async (_, limit = 6) => {
-    const all = syncer.extractAnnotations();
-    const uuids = all.map(a => a.uuid);
-    const scored = vault.getReviewCandidates(uuids);
-    const topUuids = scored.filter(s => s.score > -9000).slice(0, limit).map(s => s.uuid);
-
-    const books = syncer.extractBooks();
-    const bookMap = new Map(books.map(b => [b.assetId, b]));
-    const allMap = new Map(all.map(a => [a.uuid, a]));
-
-    const result: (AnnotationItem & { bookTitle?: string })[] = topUuids
-      .map(uuid => allMap.get(uuid))
-      .filter((item): item is AnnotationItem => Boolean(item))
-      .map(item => {
-        const meta = vault.getAnnotationMeta(item.uuid);
-        const tags = vault.getTagsForAnnotation(item.uuid);
-        const book = bookMap.get(item.assetId);
-        return {
-          ...item,
-          chapterTitle: meta?.resolvedChapter || item.chapterTitle,
-          customNote: meta?.customNote || '',
-          isStarred: meta?.isStarred || false,
-          tags,
-          bookTitle: book?.title || '未知书籍'
-        };
-      });
-
-    return result;
-  });
-
-  ipcMain.handle('review:submit', async (_, uuid: string, result: 'remembered' | 'mastered' | 'reset') => {
-    vault.recordReviewResult(uuid, result);
-  });
-
   ipcMain.handle('readingStats:get', async () => {
     return readingStatsSyncer.extractReadingStats();
   });
@@ -302,16 +283,16 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('system:openAppleBooks', async (_, _assetId: string, epubPath?: string | null) => {
-    if (epubPath && typeof epubPath === 'string' && fs.existsSync(epubPath)) {
+    // 严格校验路径：拒绝空字节注入，且仅允许打开 .epub / .ibooks 书籍文件
+    if (
+      epubPath &&
+      typeof epubPath === 'string' &&
+      !epubPath.includes('\0') &&
+      fs.existsSync(epubPath)
+    ) {
       const lower = epubPath.toLowerCase();
       const isValidExtension = lower.endsWith('.epub') || lower.endsWith('.ibooks');
-      const resolved = path.resolve(epubPath);
-      const isInBooksFolder =
-        resolved.includes('/Containers/com.apple.BKAgentService/') ||
-        resolved.includes('/Containers/com.apple.iBooksX/') ||
-        resolved.includes('/Library/Books/');
-
-      if (isValidExtension || isInBooksFolder) {
+      if (isValidExtension) {
         await shell.openPath(epubPath);
         return true;
       }
@@ -368,7 +349,13 @@ function registerIpcHandlers() {
         })
         .filter(a => a.isStarred || Boolean(a.note?.trim() || a.customNote?.trim()));
 
-      const content = MarkdownExporter.formatCollectionMarkdown('全书库精选批注与星标', starredList, format);
+      const colorSemantics = vault.getColorSemantics();
+      const content = MarkdownExporter.formatCollectionMarkdown(
+        '全书库精选批注与星标',
+        starredList,
+        format,
+        colorSemantics
+      );
 
       const result = await dialog.showSaveDialog(mainWindow, {
         title: '导出全书库精选批注与星标 Markdown',
@@ -405,9 +392,10 @@ function registerIpcHandlers() {
       };
     }).sort((a, b) => a.sortIndex - b.sortIndex || a.creationDateMs - b.creationDateMs);
 
+    const colorSemantics = vault.getColorSemantics();
     const content = format === 'obsidian'
-      ? MarkdownExporter.formatObsidianMarkdown(book, annotations)
-      : MarkdownExporter.formatStandardMarkdown(book, annotations);
+      ? MarkdownExporter.formatObsidianMarkdown(book, annotations, colorSemantics)
+      : MarkdownExporter.formatStandardMarkdown(book, annotations, colorSemantics);
 
     const safeTitle = book.title.replace(/[/\\?%*:|"<>]/g, '_');
     const result = await dialog.showSaveDialog(mainWindow, {
@@ -424,6 +412,10 @@ function registerIpcHandlers() {
   });
 }
 
+/**
+ * 获取当前运行环境（开发服务器或生产打包）对应的 Dock / 窗口图标路径。
+ * @returns 图标文件的绝对路径
+ */
 function getDockIconPath(): string {
   return path.join(
     __dirname,
@@ -431,6 +423,9 @@ function getDockIconPath(): string {
   );
 }
 
+/**
+ * 创建主应用窗口并配置安全沙箱、外链弹窗拦截与导航限制。
+ */
 function createWindow() {
   const iconPath = getDockIconPath();
   mainWindow = new BrowserWindow({
@@ -443,8 +438,22 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      sandbox: true
     }
+  });
+
+  // 拦截渲染进程非预期主框架导航，仅允许开发服务器或本地打包入口页面
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    if (devUrl && url.startsWith(devUrl)) {
+      return;
+    }
+    const appIndexUrl = pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+    if (url === appIndexUrl || url.startsWith(`${appIndexUrl}#`)) {
+      return;
+    }
+    event.preventDefault();
   });
 
   // 拦截非预期弹窗，通过系统浏览器安全打开外链

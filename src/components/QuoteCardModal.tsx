@@ -8,6 +8,7 @@ export interface QuoteCardModalProps {
   bookTitle: string;
   author: string;
   onClose: () => void;
+  onNotify?: (message: string) => void;
 }
 
 export type CardTheme = 'classic' | 'swiss' | 'obsidian' | 'sage';
@@ -43,12 +44,15 @@ export const QuoteCardModal: React.FC<QuoteCardModalProps> = ({
   annotation,
   bookTitle,
   author,
-  onClose
+  onClose,
+  onNotify
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const [theme, setTheme] = useState<CardTheme>('classic');
   const [showNote, setShowNote] = useState(true);
   const [isCopied, setIsCopied] = useState(false);
+  const [isDownloaded, setIsDownloaded] = useState(false);
+  const [actionStatus, setActionStatus] = useState<{ text: string; isError?: boolean } | null>(null);
   const [isEditingContent, setIsEditingContent] = useState(false);
   const [customQuote, setCustomQuote] = useState(annotation.selectedText);
   const [customCardNote, setCustomCardNote] = useState(annotation.customNote || annotation.note || '');
@@ -67,12 +71,13 @@ export const QuoteCardModal: React.FC<QuoteCardModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.stopPropagation();
         onClose();
       }
     };
     if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
+      window.addEventListener('keydown', handleKeyDown, true);
+      return () => window.removeEventListener('keydown', handleKeyDown, true);
     }
   }, [onClose]);
 
@@ -85,10 +90,15 @@ export const QuoteCardModal: React.FC<QuoteCardModalProps> = ({
       if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         setIsCopied(true);
+        setActionStatus({ text: '已将高清卡片复制到剪贴板' });
+        onNotify?.('已将高清金句卡片复制到剪贴板');
         setTimeout(() => setIsCopied(false), 2000);
+      } else {
+        setActionStatus({ text: '当前环境不支持直接写入图片剪贴板，请使用「保存 PNG 图片」', isError: true });
       }
     } catch (e) {
       console.error('Failed to copy card image', e);
+      setActionStatus({ text: '复制图片失败，请尝试保存 PNG 文件', isError: true });
     }
   };
 
@@ -96,12 +106,20 @@ export const QuoteCardModal: React.FC<QuoteCardModalProps> = ({
     if (!cardRef.current) return;
     try {
       const dataUrl = await toPng(cardRef.current, { pixelRatio: 2.5 });
+      const safeTitle = (customBookTitle || bookTitle || 'BookEcho')
+        .trim()
+        .replace(/[/\\?%*:|"<>]/g, '_') || 'BookEcho';
       const link = document.createElement('a');
-      link.download = `${bookTitle}_金句卡片.png`;
+      link.download = `${safeTitle}_金句卡片.png`;
       link.href = dataUrl;
       link.click();
+      setIsDownloaded(true);
+      setActionStatus({ text: `已生成并保存 ${safeTitle}_金句卡片.png` });
+      onNotify?.(`已保存 ${safeTitle}_金句卡片.png`);
+      setTimeout(() => setIsDownloaded(false), 2000);
     } catch (e) {
       console.error('Failed to download card image', e);
+      setActionStatus({ text: '导出 PNG 图片失败，请重试', isError: true });
     }
   };
 
@@ -165,7 +183,7 @@ export const QuoteCardModal: React.FC<QuoteCardModalProps> = ({
               className={`flex items-center gap-1 px-2.5 py-1 rounded transition-colors ${
                 isEditingContent
                   ? 'bg-paper-terracotta/15 text-paper-terracotta dark:text-night-terracotta font-medium'
-                  : 'bg-paper-drawer dark:bg-night-drawer text-paper-muted hover:text-paper-text dark:hover:text-night-text'
+                  : 'bg-paper-drawer dark:bg-night-drawer text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
               }`}
               title="制作金句图前可临时精修文字排版或自定义角标署名"
             >
@@ -267,21 +285,36 @@ export const QuoteCardModal: React.FC<QuoteCardModalProps> = ({
         </div>
 
         {/* 底部导出操作 */}
-        <div className="flex justify-end gap-3 pt-2">
-          <button
-            onClick={handleCopyImage}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-paper-border dark:border-night-border bg-white dark:bg-night-card text-xs font-medium text-paper-text dark:text-night-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-          >
-            {isCopied ? <Check className="w-4 h-4 text-green-600 dark:text-green-400" /> : <Copy className="w-4 h-4" />}
-            <span>{isCopied ? '已复制到剪贴板' : '复制高清卡片'}</span>
-          </button>
-          <button
-            onClick={handleDownloadImage}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-paper-terracotta dark:bg-night-terracotta text-white text-xs font-medium hover:opacity-95 shadow-sm transition-opacity"
-          >
-            <Download className="w-4 h-4" />
-            <span>保存 PNG 图片</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="text-xs min-h-[1rem]">
+            {actionStatus && (
+              <span
+                className={
+                  actionStatus.isError
+                    ? 'text-rose-500 dark:text-rose-400'
+                    : 'text-emerald-600 dark:text-emerald-400 font-medium'
+                }
+              >
+                {actionStatus.text}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3 ml-auto">
+            <button
+              onClick={handleCopyImage}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-paper-border dark:border-night-border bg-white dark:bg-night-card text-xs font-medium text-paper-text dark:text-night-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            >
+              {isCopied ? <Check className="w-4 h-4 text-green-600 dark:text-green-400" /> : <Copy className="w-4 h-4" />}
+              <span>{isCopied ? '已复制到剪贴板' : '复制高清卡片'}</span>
+            </button>
+            <button
+              onClick={handleDownloadImage}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-paper-terracotta dark:bg-night-terracotta text-white text-xs font-medium hover:opacity-95 shadow-sm transition-opacity"
+            >
+              {isDownloaded ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
+              <span>{isDownloaded ? '已保存 PNG' : '保存 PNG 图片'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

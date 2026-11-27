@@ -9,6 +9,10 @@ interface SpineItem {
   href: string;
 }
 
+/**
+ * EPUB 内容与上下文解析引擎。
+ * 支持压缩态 `.epub` 文件及 Apple Books 解压目录格式，提供封面提取、目录解析、CFI 章节定位及段落上下文抽取能力。
+ */
 export class EpubContextEngine {
   private parser: XMLParser;
   private zipCache: Map<string, { zip: AdmZip; mtimeMs: number }> = new Map();
@@ -47,14 +51,24 @@ export class EpubContextEngine {
     const normalizedRelPath = relativePath.replace(/\\/g, '/').replace(/^\//, '');
 
     if (fs.statSync(epubPath).isDirectory()) {
+      const baseDir = path.resolve(epubPath);
+      const isWithinBase = (target: string) => {
+        const resolved = path.resolve(target);
+        return resolved === baseDir || resolved.startsWith(baseDir + path.sep);
+      };
+
       const fullPath = path.join(epubPath, normalizedRelPath);
-      if (fs.existsSync(fullPath)) {
+      if (isWithinBase(fullPath) && fs.existsSync(fullPath)) {
         return fs.readFileSync(fullPath, 'utf-8');
       }
       // Try decodeURIComponent fallback
-      const decodedFullPath = path.join(epubPath, decodeURIComponent(normalizedRelPath));
-      if (fs.existsSync(decodedFullPath)) {
-        return fs.readFileSync(decodedFullPath, 'utf-8');
+      try {
+        const decodedFullPath = path.join(epubPath, decodeURIComponent(normalizedRelPath));
+        if (isWithinBase(decodedFullPath) && fs.existsSync(decodedFullPath)) {
+          return fs.readFileSync(decodedFullPath, 'utf-8');
+        }
+      } catch {
+        return null;
       }
       return null;
     }
@@ -164,21 +178,66 @@ export class EpubContextEngine {
     }
   }
 
-  private extractHtmlParagraphs(htmlContent: string): string[] {
-    // 提取 <p>, <li>, <blockquote>, <h1>~<h6> 块级文字
-    const blockRegex = /<(?:p|li|blockquote|h[1-6])[^>]*>([\s\S]*?)<\/(?:p|li|blockquote|h[1-6])>/gi;
-    const paragraphs: string[] = [];
-    let match: RegExpExecArray | null;
+  private decodeHtmlEntities(text: string): string {
+    const namedMap: Record<string, string> = {
+      nbsp: ' ',
+      ensp: ' ',
+      emsp: ' ',
+      thinsp: ' ',
+      lt: '<',
+      gt: '>',
+      amp: '&',
+      quot: '"',
+      apos: "'",
+      ldquo: '“',
+      rdquo: '”',
+      lsquo: '‘',
+      rsquo: '’',
+      mdash: '—',
+      ndash: '–',
+      hellip: '…',
+      middot: '·',
+      bull: '•',
+      copy: '©',
+      reg: '®',
+      trade: '™',
+      times: '×',
+      divide: '÷'
+    };
 
-    while ((match = blockRegex.exec(htmlContent)) !== null) {
-      const rawText = match[1]
-        .replace(/<[^>]+>/g, '') // 去除内联标签
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&amp;/g, '&')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
+    return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (full, entity: string) => {
+      if (entity.startsWith('#x') || entity.startsWith('#X')) {
+        const code = parseInt(entity.slice(2), 16);
+        if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+          return String.fromCodePoint(code);
+        }
+        return full;
+      }
+      if (entity.startsWith('#')) {
+        const code = parseInt(entity.slice(1), 10);
+        if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+          return String.fromCodePoint(code);
+        }
+        return full;
+      }
+      return namedMap[entity.toLowerCase()] ?? full;
+    });
+  }
+
+  private extractHtmlParagraphs(htmlContent: string): string[] {
+    // 剔除 <head>/<script>/<style>，再按块级标签边界拆分，避免 <li>/<blockquote > 嵌套 <p> 时在首个 </p> 被截断
+    const cleanedBody = htmlContent
+      .replace(/<head\b[\s\S]*?<\/head>/gi, '')
+      .replace(/<(?:script|style)\b[\s\S]*?<\/(?:script|style)>/gi, '');
+
+    const chunks = cleanedBody.split(
+      /<\/?(?:p|li|blockquote|h[1-6]|div|section|article|tr|dt|dd|figcaption|caption)(?:\s[^>]*)?>|<br\s*\/?>/gi
+    );
+    const paragraphs: string[] = [];
+
+    for (const chunk of chunks) {
+      const stripped = chunk.replace(/<[^>]+>/g, '');
+      const rawText = this.decodeHtmlEntities(stripped)
         .replace(/\s+/g, ' ')
         .trim();
 
@@ -190,17 +249,23 @@ export class EpubContextEngine {
     return paragraphs;
   }
 
+  /**
+   * 根据 EPUB CFI 定位信息解析所属章节标题及章节内细粒度排序索引。
+   * @param epubPath EPUB 文件或解压目录路径
+   * @param locationCfi Apple Books 记录的 EPUB CFI 位置字符串
+   * @returns 包含章节标题、排序索引 `sortIndex` 及是否成功解析标识的对象
+   */
   public resolveChapter(
     epubPath: string,
     locationCfi: string | null
-  ): { chapterTitle: string; sortIndex: number } {
+  ): { chapterTitle: string; sortIndex: number; resolved: boolean } {
     if (!epubPath || !locationCfi) {
-      return { chapterTitle: '未命名章节', sortIndex: 0 };
+      return { chapterTitle: '未命名章节', sortIndex: 0, resolved: false };
     }
 
     const opfPath = this.getOpfPath(epubPath);
     if (!opfPath) {
-      return { chapterTitle: '正文', sortIndex: 0 };
+      return { chapterTitle: '正文', sortIndex: 0, resolved: false };
     }
 
     const { opfDir, spine, tocHref } = this.parseSpineAndManifest(epubPath, opfPath);
@@ -235,7 +300,7 @@ export class EpubContextEngine {
       targetSpine = spine[0];
     }
     if (!targetSpine) {
-      return { chapterTitle: '正文', sortIndex };
+      return { chapterTitle: '正文', sortIndex, resolved: false };
     }
 
     const cleanTargetHref = targetSpine.href.split('#')[0].split('?')[0];
@@ -256,9 +321,9 @@ export class EpubContextEngine {
         );
         const titleMatch = linkRegex.exec(tocContent);
         if (titleMatch) {
-          const cleanedTitle = titleMatch[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+          const cleanedTitle = this.decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
           if (cleanedTitle) {
-            return { chapterTitle: cleanedTitle, sortIndex };
+            return { chapterTitle: cleanedTitle, sortIndex, resolved: true };
           }
         }
 
@@ -297,7 +362,7 @@ export class EpubContextEngine {
           if (navMap) {
             const title = findNavPointTitle(navMap.navPoint);
             if (title) {
-              return { chapterTitle: title, sortIndex };
+              return { chapterTitle: this.decodeHtmlEntities(title), sortIndex, resolved: true };
             }
           }
         } catch {
@@ -311,7 +376,7 @@ export class EpubContextEngine {
         );
         const ncxMatch = ncxRegex.exec(tocContent);
         if (ncxMatch && ncxMatch[1].trim()) {
-          return { chapterTitle: ncxMatch[1].trim(), sortIndex };
+          return { chapterTitle: this.decodeHtmlEntities(ncxMatch[1].trim()), sortIndex, resolved: true };
         }
       }
     }
@@ -322,20 +387,27 @@ export class EpubContextEngine {
     if (chapterHtml) {
       const h1Match = /<h[1-2][^>]*>([\s\S]*?)<\/h[1-2]>/i.exec(chapterHtml);
       if (h1Match) {
-        const text = h1Match[1].replace(/<[^>]+>/g, '').trim();
+        const text = this.decodeHtmlEntities(h1Match[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
         if (text) {
-          return { chapterTitle: text, sortIndex };
+          return { chapterTitle: text, sortIndex, resolved: true };
         }
       }
       const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(chapterHtml);
       if (titleMatch && titleMatch[1].trim()) {
-        return { chapterTitle: titleMatch[1].trim(), sortIndex };
+        return { chapterTitle: this.decodeHtmlEntities(titleMatch[1].trim()), sortIndex, resolved: true };
       }
     }
 
-    return { chapterTitle: `第 ${spineIndex + 1} 节`, sortIndex };
+    return { chapterTitle: `第 ${spineIndex + 1} 节`, sortIndex, resolved: true };
   }
 
+  /**
+   * 根据高亮文本与 CFI 位置从 EPUB 原文中抽取前导段落、所在段落及后续段落上下文。
+   * @param epubPath EPUB 文件或解压目录路径
+   * @param locationCfi EPUB CFI 位置字符串（用于优先定位 spine 章节，未命中时自动回退全文检索）
+   * @param selectedText 用户高亮的原文片段
+   * @returns 上下文抽取结果，若书籍未下载或受 DRM 保护则返回对应的不可用原因
+   */
   public extractParagraphContext(
     epubPath: string,
     locationCfi: string | null,
@@ -453,6 +525,11 @@ export class EpubContextEngine {
     };
   }
 
+  /**
+   * 从 EPUB 清单与元数据中提取书籍封面图片，并转换为 Base64 Data URI（带文件修改时间缓存）。
+   * @param epubPath EPUB 文件或解压目录路径
+   * @returns 封面图片的 Data URI，无法提取时返回 `null`
+   */
   public extractCover(epubPath: string): string | null {
     if (!epubPath || !fs.existsSync(epubPath)) return null;
 
@@ -479,7 +556,7 @@ export class EpubContextEngine {
       return null;
     }
 
-    const opfDir = path.dirname(opfPath);
+    const opfDir = path.posix.dirname(opfPath);
 
     try {
       const parsed = this.parser.parse(opfContent);
@@ -520,19 +597,47 @@ export class EpubContextEngine {
         return null;
       }
 
-      const normalizedRelPath = path.posix.join(opfDir, coverHref).replace(/^\//, '');
+      const decodedHref = (() => {
+        try {
+          return decodeURIComponent(coverHref);
+        } catch {
+          return coverHref;
+        }
+      })();
+      const baseOpfDir = opfDir === '.' ? '' : opfDir;
+      const candidateRelPaths = Array.from(
+        new Set([
+          path.posix.join(baseOpfDir, decodedHref).replace(/^\.\//, '').replace(/^\//, ''),
+          path.posix.join(baseOpfDir, coverHref).replace(/^\.\//, '').replace(/^\//, '')
+        ])
+      );
       let imgBuf: Buffer | null = null;
 
       if (fs.statSync(epubPath).isDirectory()) {
-        const fullPath = path.join(epubPath, normalizedRelPath);
-        if (fs.existsSync(fullPath)) {
-          imgBuf = fs.readFileSync(fullPath);
+        const baseDir = path.resolve(epubPath);
+        for (const relPath of candidateRelPaths) {
+          const fullPath = path.join(epubPath, relPath);
+          const resolved = path.resolve(fullPath);
+          if (
+            (resolved === baseDir || resolved.startsWith(baseDir + path.sep)) &&
+            fs.existsSync(fullPath)
+          ) {
+            imgBuf = fs.readFileSync(fullPath);
+            break;
+          }
         }
       } else {
         const zip = this.getZip(epubPath);
-        const entry = zip?.getEntry(normalizedRelPath);
-        if (entry && zip) {
-          imgBuf = zip.readFile(entry);
+        if (zip) {
+          for (const relPath of candidateRelPaths) {
+            const entry =
+              zip.getEntry(relPath) ||
+              zip.getEntries().find(e => e.entryName.toLowerCase() === relPath.toLowerCase());
+            if (entry) {
+              imgBuf = zip.readFile(entry);
+              break;
+            }
+          }
         }
       }
 
@@ -552,6 +657,11 @@ export class EpubContextEngine {
     }
   }
 
+  /**
+   * 解析 EPUB 的完整目录（TOC）章节标题列表，兼容 EPUB 3 Nav、EPUB 2 NCX 及 spine 标题回退。
+   * @param epubPath EPUB 文件或解压目录路径
+   * @returns 去重后的有序章节标题数组
+   */
   public extractTableOfContents(epubPath: string): string[] {
     if (!epubPath || !fs.existsSync(epubPath)) return [];
 
@@ -669,6 +779,12 @@ export class EpubContextEngine {
     return titles;
   }
 
+  /**
+   * 根据章节标题提取该章节的纯文本段落列表，用于“章节原文对照阅读”面板。
+   * @param epubPath EPUB 文件或解压目录路径
+   * @param chapterTitle 目标章节标题
+   * @returns 包含可用状态、章节标题及段落文本数组的结果对象
+   */
   public extractChapterContent(epubPath: string, chapterTitle: string): ChapterContentResult {
     const targetTitle = (chapterTitle || '').trim();
     if (!epubPath || !fs.existsSync(epubPath) || !targetTitle) {

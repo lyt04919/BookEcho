@@ -34,6 +34,12 @@ BookEcho 通过安全只读快照机制读取本机 Apple Books 容器数据库�
 
 ## 技术栈与架构
 
+### 原生 macOS Swift 版本（`swift/`，推荐发行版）
+- **桌面端框架**：Swift + SwiftUI + AppKit（macOS 14.0+，零第三方依赖）
+- **系统底层库**：原生链接 macOS 系统 `libsqlite3` 与 `zlib`，Bundle 体积约 10 MB
+- **核心模块（`BookEchoCore`）**：`SnapshotSyncer`、`ReadingStatsSyncer`、`EpubContextEngine`、`UserVaultDb`、`MarkdownExporter`
+
+### Electron 参考版本（仓库根目录）
 - **桌面端容器**：Electron 33（严格 `contextIsolation: true`、`nodeIntegration: false` 安全隔离）
 - **前端界面**：React 18 + TypeScript 5 + Tailwind CSS 3 + Lucide Icons
 - **数据层与解析引擎**：
@@ -59,7 +65,17 @@ BookEcho 通过安全只读快照机制读取本机 Apple Books 容器数据库�
 - macOS（读取 Apple Books 本地数据库）
 - Node.js 18+
 
-### 常用命令
+### 原生 Swift 版命令（`swift/`）
+
+```bash
+# 运行 Swift 核心模块单元测试
+cd swift && swift test
+
+# 构建并打包为 BookEcho.app（输出至 swift/dist/BookEcho.app）
+cd swift && ./scripts/package_app.sh
+```
+
+### Electron 版常用命令
 
 ```bash
 # 安装依赖
@@ -84,4 +100,5 @@ npm run package
 
 - `⌘ ,`：打开 / 关闭偏好设置
 - `⌘ K`：唤起全局探索与检索
+- `⌘ R`：同步最新划线数据
 - `Esc`：关闭弹窗或返回上一级视图

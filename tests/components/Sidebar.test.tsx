@@ -44,7 +44,6 @@ describe('Sidebar Component', () => {
     expect(html).toContain('全局搜索');
     expect(html).toContain('知识网络');
     expect(html).toContain('阅读足迹');
-    expect(html).not.toContain('每日回顾');
   });
 
   it('should highlight active tab appropriately', () => {
@@ -97,7 +96,6 @@ describe('Sidebar Component', () => {
     );
     expect(html).toContain('返回全部书架');
     expect(html).not.toContain('批注与星标');
-    expect(html).not.toContain('每日回顾');
     expect(html).not.toContain('阅读足迹');
     expect(html).toContain('章节目录');
     expect(html).toContain('全部章节');

@@ -33,12 +33,13 @@ export const BookshelfVisibilityModal: React.FC<BookshelfVisibilityModalProps> =
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.stopPropagation();
         onClose();
       }
     };
     if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
+      window.addEventListener('keydown', handleKeyDown, true);
+      return () => window.removeEventListener('keydown', handleKeyDown, true);
     }
   }, [onClose]);
 
@@ -157,7 +158,7 @@ export const BookshelfVisibilityModal: React.FC<BookshelfVisibilityModalProps> =
               {searchKeyword && (
                 <button
                   onClick={() => setSearchKeyword('')}
-                  className="absolute right-2.5 top-2 text-paper-muted hover:text-paper-text"
+                  className="absolute right-2.5 top-2 text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -172,7 +173,7 @@ export const BookshelfVisibilityModal: React.FC<BookshelfVisibilityModalProps> =
                 className={`px-2.5 py-1 rounded-md transition-colors ${
                   statusFilter === 'all'
                     ? 'bg-white dark:bg-night-card font-medium text-paper-text dark:text-night-text shadow-2xs'
-                    : 'text-paper-muted hover:text-paper-text'
+                    : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
                 }`}
               >
                 全部 ({books.length})
@@ -183,7 +184,7 @@ export const BookshelfVisibilityModal: React.FC<BookshelfVisibilityModalProps> =
                 className={`px-2.5 py-1 rounded-md transition-colors ${
                   statusFilter === 'visible'
                     ? 'bg-white dark:bg-night-card font-medium text-paper-text dark:text-night-text shadow-2xs'
-                    : 'text-paper-muted hover:text-paper-text'
+                    : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
                 }`}
               >
                 展示中 ({visibleCount})
@@ -194,7 +195,7 @@ export const BookshelfVisibilityModal: React.FC<BookshelfVisibilityModalProps> =
                 className={`px-2.5 py-1 rounded-md transition-colors ${
                   statusFilter === 'hidden'
                     ? 'bg-white dark:bg-night-card font-medium text-paper-text dark:text-night-text shadow-2xs'
-                    : 'text-paper-muted hover:text-paper-text'
+                    : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
                 }`}
               >
                 已隐藏 ({hiddenCount})
@@ -224,7 +225,7 @@ export const BookshelfVisibilityModal: React.FC<BookshelfVisibilityModalProps> =
             <button
               type="button"
               onClick={handleHideAll}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-paper-border dark:border-night-border bg-paper-card dark:bg-night-card hover:border-paper-terracotta text-paper-muted hover:text-paper-text transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-paper-border dark:border-night-border bg-paper-card dark:bg-night-card hover:border-paper-terracotta text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text transition-colors"
             >
               <Square className="w-3 h-3" />
               <span>清空勾选（逐本自选）</span>

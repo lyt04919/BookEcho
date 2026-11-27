@@ -18,7 +18,7 @@ import {
   Plus,
   Settings
 } from 'lucide-react';
-import { ColorSemanticConfig, HighlightColor, BookItem } from '../../electron/types/ipc';
+import { BookItem } from '../../electron/types/ipc';
 import appIcon from '../assets/icon.png';
 
 export type NavTab = 'books' | 'search' | 'starred_notes' | 'insights' | 'tags' | 'graph';
@@ -26,9 +26,6 @@ export type NavTab = 'books' | 'search' | 'starred_notes' | 'insights' | 'tags' 
 export interface SidebarProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  colorSemantics?: ColorSemanticConfig[];
-  selectedColor?: HighlightColor | null;
-  onSelectColor?: (color: HighlightColor | null) => void;
   tags: string[];
   selectedTag: string | null;
   onSelectTag: (tag: string | null) => void;
@@ -101,7 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* 1. 顶部固定区域：Traffic Lights + 应用标题 + 主导航 */}
       <div className="flex-shrink-0 space-y-4 mb-4">
         {/* macOS Traffic Lights 占位与窗口拖拽区 */}
-        <div className="h-6 -mt-4 pt-4 -mx-4 px-4 app-drag"></div>
+        <div className="h-6 -mt-4 pt-4 -mx-4 px-4 app-drag" data-testid="window-drag-region"></div>
 
         {/* 软件标题（支持按住拖拽窗口） */}
         <div className="px-2 app-drag flex items-center gap-2.5">
@@ -198,14 +195,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* 2. 中间自适应独立滚动区：重点笔记书单 / 单书章节目录 / 标签 */}
       <div className="flex-1 overflow-y-auto min-h-0 space-y-4 pr-1">
         {/* 状态 A: 处于单书精读时，展示本书章节目录导航 */}
-        {selectedBook && chapters.length > 0 ? (
+        {selectedBook ? (
           <div>
             <div className="flex items-center justify-between px-3 text-xs font-semibold text-paper-muted dark:text-night-muted uppercase tracking-wider mb-2">
               <div className="flex items-center gap-1.5">
                 <List className="w-3.5 h-3.5 text-paper-terracotta dark:text-night-terracotta" />
                 <span>章节目录</span>
               </div>
-              {onToggleChaptersFilter && (
+              {onToggleChaptersFilter && chapters.length > 0 && (
                 <button
                   onClick={onToggleChaptersFilter}
                   className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-paper-drawer dark:bg-night-drawer text-paper-muted dark:text-night-muted hover:text-paper-terracotta dark:hover:text-night-terracotta transition-colors"
@@ -215,34 +212,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               )}
             </div>
-            <div className="space-y-0.5">
-              {visibleChapters.map(item => {
-                const title = typeof item === 'string' ? item : item.title;
-                const notesCount = typeof item === 'string' ? 0 : item.notesCount;
-                const isActive = activeChapter === title;
-                return (
+            {chapters.length === 0 ? (
+              <div className="px-3 py-2.5 rounded-lg bg-paper-drawer/50 dark:bg-night-drawer/50 border border-dashed border-paper-border/80 dark:border-night-border/80 text-[11px] text-paper-muted dark:text-night-muted leading-relaxed">
+                本书暂无可用章节目录（可能受 DRM 保护或暂未解析出目录结构）。
+              </div>
+            ) : visibleChapters.length === 0 ? (
+              <div className="px-3 py-2.5 rounded-lg bg-paper-drawer/50 dark:bg-night-drawer/50 border border-dashed border-paper-border/80 dark:border-night-border/80 space-y-2 text-[11px] text-paper-muted dark:text-night-muted">
+                <p>当前暂无包含笔记的章节。</p>
+                {onToggleChaptersFilter && (
                   <button
-                    key={title}
-                    onClick={() => onSelectChapter && onSelectChapter(title)}
-                    className={`w-full flex items-center justify-between px-3 py-1.5 rounded text-xs transition-colors group ${
-                      isActive
-                        ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta font-medium shadow-2xs'
-                        : 'text-paper-muted dark:text-night-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-paper-text dark:hover:text-night-text'
-                    }`}
-                    title={title}
+                    type="button"
+                    onClick={onToggleChaptersFilter}
+                    className="w-full py-1 px-2 rounded bg-paper-card dark:bg-night-card border border-paper-border dark:border-night-border text-paper-terracotta dark:text-night-terracotta hover:border-paper-terracotta font-medium transition-colors"
                   >
-                    <span className="truncate max-w-[135px] font-serif group-hover:text-paper-terracotta dark:group-hover:text-night-terracotta">
-                      {title}
-                    </span>
-                    {notesCount > 0 && (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-paper-drawer dark:bg-night-drawer text-paper-terracotta dark:text-night-terracotta font-mono font-medium">
-                        {notesCount}
-                      </span>
-                    )}
+                    显示全部 {chapters.length} 个章节
                   </button>
-                );
-              })}
-            </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                {visibleChapters.map(item => {
+                  const title = typeof item === 'string' ? item : item.title;
+                  const notesCount = typeof item === 'string' ? 0 : item.notesCount;
+                  const isActive = activeChapter === title;
+                  return (
+                    <button
+                      key={title}
+                      onClick={() => onSelectChapter && onSelectChapter(title)}
+                      className={`w-full flex items-center justify-between px-3 py-1.5 rounded text-xs transition-colors group ${
+                        isActive
+                          ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta font-medium shadow-2xs'
+                          : 'text-paper-muted dark:text-night-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-paper-text dark:hover:text-night-text'
+                      }`}
+                      title={title}
+                    >
+                      <span className="truncate max-w-[135px] font-serif group-hover:text-paper-terracotta dark:group-hover:text-night-terracotta">
+                        {title}
+                      </span>
+                      {notesCount > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-paper-drawer dark:bg-night-drawer text-paper-terracotta dark:text-night-terracotta font-mono font-medium">
+                          {notesCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ) : !selectedBook && books.length > 0 ? (
           /* 状态 B: 处于书架等全局视图时，展示用户自选的重点书单 */

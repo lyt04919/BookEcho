@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnnotationItem, ColorSemanticConfig, HighlightContextResult } from '../../electron/types/ipc';
 import { Star, MessageSquare, Image, Tag, Plus, Check, Copy, Waypoints, ArrowUpRight, X, BookOpen, Quote, Edit2 } from 'lucide-react';
@@ -138,6 +138,32 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
   const [contextData, setContextData] = useState<HighlightContextResult | null>(null);
   const [isCopied, setIsCopied] = useState(false);
   const [isCopiedContext, setIsCopiedContext] = useState(false);
+  const tagPopoverRef = useRef<HTMLDivElement>(null);
+  const tagButtonRef = useRef<HTMLButtonElement>(null);
+
+  // 当复用的卡片切换成新划线时重置瞬态与上下文缓存
+  useEffect(() => {
+    setIsEditingNote(false);
+    setNoteText(annotation.customNote || '');
+    setIsEditingChapter(false);
+    setChapterInput(annotation.chapterTitle || '');
+    setIsTagSelectorOpen(false);
+    setIsContextModalOpen(false);
+    setContextData(null);
+  }, [annotation.uuid]);
+
+  // 同步外部属性变更（仅非编辑状态下）
+  useEffect(() => {
+    if (!isEditingNote) {
+      setNoteText(annotation.customNote || '');
+    }
+  }, [annotation.customNote, isEditingNote]);
+
+  useEffect(() => {
+    if (!isEditingChapter) {
+      setChapterInput(annotation.chapterTitle || '');
+    }
+  }, [annotation.chapterTitle, isEditingChapter]);
 
   // 计算共享标签的同门高亮
   const linkedHighlights = useMemo(() => {
@@ -152,17 +178,49 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
   const semantic = colorSemantics.find(s => s.colorKey === annotation.colorKey);
   const colorHex = semantic?.hexColor || '#F5A623';
 
-  // 监听 Esc 键关闭居中原文弹窗
+  // 监听 Esc 键分层关闭弹窗（优先取消章节编辑，再关闭居中原文弹窗）
   useEffect(() => {
     if (!isContextModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsContextModalOpen(false);
+        e.stopPropagation();
+        if (isEditingChapter) {
+          setIsEditingChapter(false);
+        } else {
+          setIsContextModalOpen(false);
+        }
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isContextModalOpen]);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isContextModalOpen, isEditingChapter]);
+
+  // 监听外部点击与 Esc 键关闭标签点选面板
+  useEffect(() => {
+    if (!isTagSelectorOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !tagPopoverRef.current?.contains(target) &&
+        !tagButtonRef.current?.contains(target)
+      ) {
+        setIsTagSelectorOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsTagSelectorOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isTagSelectorOpen]);
 
   const handleCopyQuote = async () => {
     const lines = [`“${annotation.selectedText}”`];
@@ -298,7 +356,10 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
                     onChange={e => setChapterInput(e.target.value)}
                     onKeyDown={e => {
                       if (e.key === 'Enter') handleSaveChapter();
-                      if (e.key === 'Escape') setIsEditingChapter(false);
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setIsEditingChapter(false);
+                      }
                     }}
                     list={`chapter-list-${annotation.uuid}`}
                     placeholder="输入或选择所属章节..."
@@ -321,7 +382,7 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
                   </button>
                   <button
                     onClick={() => setIsEditingChapter(false)}
-                    className="p-0.5 text-paper-muted hover:text-paper-text rounded"
+                    className="p-0.5 text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text rounded"
                     title="取消"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -522,7 +583,7 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
             {contextData?.available && (
               <button
                 onClick={handleCopyFullContext}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-paper-terracotta text-paper-muted hover:text-paper-text bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-paper-terracotta text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
               >
                 {isCopiedContext ? (
                   <Check className="w-3.5 h-3.5 text-emerald-500" />
@@ -537,7 +598,7 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
                 setIsContextModalOpen(false);
                 onOpenQuoteModal(annotation);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-paper-terracotta text-paper-muted hover:text-paper-text bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-paper-terracotta text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
             >
               <Image className="w-3.5 h-3.5" />
               <span>制作金句卡片</span>
@@ -668,7 +729,16 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
                 <textarea
                   value={noteText}
                   onChange={e => setNoteText(e.target.value)}
-                  placeholder="记录你的二次联想与思考..."
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      handleCancelNote();
+                    } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveNote();
+                    }
+                  }}
+                  placeholder="记录你的二次联想与思考（⌘/Ctrl + Enter 保存，Esc 取消）..."
                   className="w-full text-xs p-2.5 rounded-lg border border-paper-border dark:border-night-border bg-paper-drawer dark:bg-night-drawer text-paper-text dark:text-night-text focus:outline-none focus:ring-1 focus:ring-paper-terracotta dark:focus:ring-night-terracotta resize-none h-20"
                   aria-label="二次联想与思考"
                   autoFocus
@@ -696,7 +766,12 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
                 }`}
                 role="button"
                 tabIndex={0}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') handleStartEditNote(); }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleStartEditNote();
+                  }
+                }}
                 aria-label="编辑深度想法"
                 title={fixedHeight ? `二次思考：${annotation.customNote}` : undefined}
               >
@@ -755,6 +830,7 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
 
             {/* 标签管理点选按钮 */}
             <button
+              ref={tagButtonRef}
               onClick={() => setIsTagSelectorOpen(prev => !prev)}
               className={`px-2 py-0.5 rounded flex items-center gap-1 transition-colors flex-shrink-0 ${
                 fixedHeight ? 'text-[10.5px]' : 'text-[11px]'
@@ -787,14 +863,26 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
             <div className="space-y-1.5 flex-1 flex flex-col min-h-0">
               <div className="flex items-center justify-between text-xs font-medium text-paper-muted dark:text-night-muted">
                 <span>二次思考与联想</span>
-                <button onClick={handleCancelNote} className="p-0.5 hover:text-paper-text">
+                <button
+                  onClick={handleCancelNote}
+                  className="p-0.5 text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text"
+                >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
               <textarea
                 value={noteText}
                 onChange={e => setNoteText(e.target.value)}
-                placeholder="记录你的二次联想与思考..."
+                onKeyDown={e => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    handleCancelNote();
+                  } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveNote();
+                  }
+                }}
+                placeholder="记录你的二次联想与思考（⌘/Ctrl + Enter 保存，Esc 取消）..."
                 className="w-full flex-1 text-xs p-2.5 rounded-lg border border-paper-border dark:border-night-border bg-paper-drawer dark:bg-night-drawer text-paper-text dark:text-night-text focus:outline-none focus:ring-1 focus:ring-paper-terracotta dark:focus:ring-night-terracotta resize-none"
                 aria-label="二次联想与思考"
                 autoFocus
@@ -820,6 +908,7 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
         {/* 标签点选面板（fixedHeight 下作为内部浮层展示，自适应模式下在底部自然展开） */}
         {isTagSelectorOpen && (
           <div
+            ref={tagPopoverRef}
             className={
               fixedHeight
                 ? 'absolute inset-x-3 bottom-12 z-20 p-2.5 rounded-xl bg-paper-card dark:bg-night-card border border-paper-border dark:border-night-border shadow-lg flex flex-wrap items-center gap-1.5 text-xs max-h-36 overflow-y-auto animate-in fade-in slide-in-from-bottom-2 duration-100'
@@ -827,9 +916,12 @@ export const HighlightCard: React.FC<HighlightCardProps> = ({
             }
           >
             {fixedHeight && (
-              <div className="w-full flex items-center justify-between pb-1 border-b border-paper-border/40 text-[10.5px] text-paper-muted">
+              <div className="w-full flex items-center justify-between pb-1 border-b border-paper-border/40 dark:border-night-border/40 text-[10.5px] text-paper-muted dark:text-night-muted">
                 <span>点选添加标签：</span>
-                <button onClick={() => setIsTagSelectorOpen(false)} className="hover:text-paper-text">
+                <button
+                  onClick={() => setIsTagSelectorOpen(false)}
+                  className="hover:text-paper-text dark:hover:text-night-text"
+                >
                   <X className="w-3 h-3" />
                 </button>
               </div>

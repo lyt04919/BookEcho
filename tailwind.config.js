@@ -29,6 +29,13 @@ module.exports = {
       fontFamily: {
         serif: ['Songti SC', 'STSong', 'New York', 'Georgia', 'serif'],
         sans: ['-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Inter', 'sans-serif']
+      },
+      boxShadow: {
+        '2xs': '0 1px 2px 0 rgb(0 0 0 / 0.04)',
+        xs: '0 1px 3px 0 rgb(0 0 0 / 0.06)'
+      },
+      spacing: {
+        '0.2': '0.05rem'
       }
     }
   },

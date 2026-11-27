@@ -252,11 +252,21 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const [selectedDate, setSelectedDate] = useState<string | null>(defaultSelectedDate);
   const [rangeKey, setRangeKey] = useState<string>('rolling_year');
   const [heatmapMode, setHeatmapMode] = useState<'highlights' | 'duration'>('highlights');
+  const [excludeHiddenBooks, setExcludeHiddenBooks] = useState(true);
+  const [showAllActiveDates, setShowAllActiveDates] = useState(false);
+
+  const handleToggleDate = (dateKey: string) => {
+    setSelectedDate(prev => (prev === dateKey ? null : dateKey));
+  };
 
   const hiddenSet = useMemo(() => new Set(hiddenBookIds), [hiddenBookIds]);
   const visibleBooks = useMemo(
-    () => books.filter(b => !hiddenSet.has(b.assetId)),
-    [books, hiddenSet]
+    () => (excludeHiddenBooks ? books.filter(b => !hiddenSet.has(b.assetId)) : books),
+    [books, hiddenSet, excludeHiddenBooks]
+  );
+  const scopedAnnotations = useMemo(
+    () => (excludeHiddenBooks && hiddenSet.size > 0 ? annotations.filter(a => !hiddenSet.has(a.assetId)) : annotations),
+    [annotations, hiddenSet, excludeHiddenBooks]
   );
   const bookMap = useMemo(() => new Map(books.map(b => [b.assetId, b])), [books]);
   const semanticMap = useMemo(
@@ -264,18 +274,18 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     [colorSemantics]
   );
 
-  // 1. 核心阅读指标计算
+  // 1. 核心阅读指标计算（与书籍可见性筛选保持同一口径）
   const totalBooks = visibleBooks.length;
   const booksWithNotes = visibleBooks.filter(b => (b.highlightsCount || 0) > 0);
-  const totalHighlights = annotations.length;
-  const notesAndStarredAnnos = annotations.filter(
+  const totalHighlights = scopedAnnotations.length;
+  const notesAndStarredAnnos = scopedAnnotations.filter(
     a => a.isStarred || Boolean(a.note?.trim() || a.customNote?.trim())
   );
   const notesAndStarredCount = notesAndStarredAnnos.length;
   const thinkingRatio =
     totalHighlights > 0 ? Math.round((notesAndStarredCount / totalHighlights) * 100) : 0;
 
-  const totalChars = annotations.reduce((sum, a) => {
+  const totalChars = scopedAnnotations.reduce((sum, a) => {
     const selLen = (a.selectedText || '').length;
     const noteLen = (a.note || '').length;
     const customLen = (a.customNote || '').length;
@@ -300,7 +310,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     let curMonth = 0;
     let prevMonth = 0;
 
-    for (const anno of annotations) {
+    for (const anno of scopedAnnotations) {
       const ts = resolveAnnotationTimestamp(anno);
       const key = toDateKey(ts);
       if (key !== '未知日期') {
@@ -326,7 +336,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       monthCurrentCount: curMonth,
       monthPrevCount: prevMonth
     };
-  }, [annotations, readingStats]);
+  }, [scopedAnnotations, readingStats]);
 
   // Apple Books 每日阅读时长索引与当日打开书籍索引
   const { readingTimeMap, readingMinutesCountMap, recentReadingDays } = useMemo(() => {
@@ -403,21 +413,21 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   }, [effectiveHeatmapMode, readingTimeMap, dateMap, rangeKey]);
 
   // 3. 阅读生物钟 & 周节律
-  const rhythm = useMemo(() => computeReadingRhythm(annotations), [annotations]);
+  const rhythm = useMemo(() => computeReadingRhythm(scopedAnnotations), [scopedAnnotations]);
   const maxHourCount = Math.max(1, ...rhythm.hourlyCounts);
   const maxWeekdayCount = Math.max(1, ...rhythm.weekdayCounts);
 
   // 4. Top 5 重点精读书籍（附加每本书批注思考密度）
   const bookNoteStats = useMemo(() => {
     const stats = new Map<string, { total: number; withNotes: number }>();
-    for (const a of annotations) {
+    for (const a of scopedAnnotations) {
       const cur = stats.get(a.assetId) || { total: 0, withNotes: 0 };
       cur.total++;
       if (a.isStarred || a.note?.trim() || a.customNote?.trim()) cur.withNotes++;
       stats.set(a.assetId, cur);
     }
     return stats;
-  }, [annotations]);
+  }, [scopedAnnotations]);
 
   const topBooks = [...booksWithNotes]
     .sort((a, b) => b.highlightsCount - a.highlightsCount)
@@ -428,7 +438,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const colorBreakdown = useMemo(() => {
     const counts: Partial<Record<HighlightColor, number>> = {};
     const withNotes: Partial<Record<HighlightColor, number>> = {};
-    for (const anno of annotations) {
+    for (const anno of scopedAnnotations) {
       counts[anno.colorKey] = (counts[anno.colorKey] || 0) + 1;
       if (anno.isStarred || anno.note?.trim() || anno.customNote?.trim()) {
         withNotes[anno.colorKey] = (withNotes[anno.colorKey] || 0) + 1;
@@ -441,12 +451,12 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       const noteRate = count > 0 ? Math.round((noted / count) * 100) : 0;
       return { ...sem, count, pct, noteRate };
     });
-  }, [annotations, colorSemantics, totalHighlights]);
+  }, [scopedAnnotations, colorSemantics, totalHighlights]);
 
   // 6. 主题标签与书籍领域分布
   const { topTags, topGenres } = useMemo(() => {
     const tagMap: Record<string, number> = {};
-    for (const a of annotations) {
+    for (const a of scopedAnnotations) {
       if (a.tags) {
         for (const t of a.tags) {
           tagMap[t] = (tagMap[t] || 0) + 1;
@@ -469,35 +479,63 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       .slice(0, 6);
 
     return { topTags: sortedTags, topGenres: sortedGenres };
-  }, [annotations, booksWithNotes]);
+  }, [scopedAnnotations, booksWithNotes]);
 
+  const todayDateKey = toDateKey(Date.now());
+  const todayAnnotationsCount = dateMap[todayDateKey]?.length || 0;
   const selectedDateAnnotations = selectedDate ? dateMap[selectedDate] || [] : [];
   const selectedDayReading = selectedDate ? readingTimeMap[selectedDate] : undefined;
   const selectedDayOpenedBooks = selectedDate ? booksOpenedByDate[selectedDate] || [] : [];
+  const selectedDateWeekday = useMemo(() => {
+    if (!selectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) return null;
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return isNaN(dt.getTime()) ? null : WEEKDAY_NAMES[(dt.getDay() + 6) % 7];
+  }, [selectedDate]);
+  const hasDailyReviewContent = Boolean(
+    selectedDate &&
+      (selectedDateAnnotations.length > 0 ||
+        Boolean(selectedDayReading && selectedDayReading.readingTimeSec > 0) ||
+        selectedDayOpenedBooks.length > 0)
+  );
   const monthDelta = monthCurrentCount - monthPrevCount;
 
-  const todayGoalPct =
-    readingStats && readingStats.dailyGoalSec > 0
-      ? Math.min(100, Math.round((readingStats.todayReadingSec / readingStats.dailyGoalSec) * 100))
-      : 0;
-  const todayGoalMet = Boolean(
-    readingStats && readingStats.dailyGoalSec > 0 && readingStats.todayReadingSec >= readingStats.dailyGoalSec
-  );
+  const focusSec = selectedDate ? selectedDayReading?.readingTimeSec || 0 : readingStats?.todayReadingSec || 0;
+  const focusGoalSec =
+    (selectedDate ? selectedDayReading?.readingGoalSec : undefined) || readingStats?.dailyGoalSec || 0;
+  const focusGoalPct = focusGoalSec > 0 ? Math.min(100, Math.round((focusSec / focusGoalSec) * 100)) : 0;
+  const focusGoalMet = selectedDate
+    ? Boolean(selectedDayReading?.goalMet || (focusGoalSec > 0 && focusSec >= focusGoalSec))
+    : Boolean(
+        readingStats && readingStats.dailyGoalSec > 0 && readingStats.todayReadingSec >= readingStats.dailyGoalSec
+      );
 
   return (
-    <div className="flex-1 overflow-y-auto p-8 bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
-      {/* 标题区 */}
-      <div className="pb-6 mb-8 border-b border-paper-border dark:border-night-border app-drag">
-        <h2 className="text-3xl font-serif font-bold text-paper-text dark:text-night-text flex items-center gap-2.5">
-          <BarChart3 className="w-7 h-7 text-paper-terracotta dark:text-night-terracotta" />
-          <span>阅读足迹与思考洞察</span>
-        </h2>
-        <p className="text-sm text-paper-muted dark:text-night-muted mt-1.5">
-          以真实阅读时间线与思考深度，回顾你的藏书脉络、阅读节律与知识沉淀
-        </p>
+    <div className="flex-1 flex flex-col overflow-hidden bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
+      {/* 标题区（固定非滚动，支持窗口拖拽） */}
+      <div className="flex-shrink-0 px-8 pt-8 pb-6 border-b border-paper-border dark:border-night-border flex flex-wrap items-end justify-between gap-4 app-drag">
+        <div>
+          <h2 className="text-3xl font-serif font-bold text-paper-text dark:text-night-text flex items-center gap-2.5">
+            <BarChart3 className="w-7 h-7 text-paper-terracotta dark:text-night-terracotta" />
+            <span>阅读足迹与思考洞察</span>
+          </h2>
+          <p className="text-sm text-paper-muted dark:text-night-muted mt-1.5">
+            以真实阅读时间线与思考深度，回顾你的藏书脉络、阅读节律与知识沉淀
+          </p>
+        </div>
+        {hiddenSet.size > 0 && (
+          <button
+            type="button"
+            onClick={() => setExcludeHiddenBooks(prev => !prev)}
+            className="app-no-drag px-3 py-1.5 rounded-lg border border-paper-border dark:border-night-border bg-paper-card dark:bg-night-card text-xs font-medium text-paper-muted dark:text-night-muted hover:text-paper-terracotta dark:hover:text-night-terracotta transition-colors shadow-2xs"
+          >
+            {excludeHiddenBooks ? `统计口径：仅可见书架（已排除 ${hiddenSet.size} 本）` : '统计口径：全部藏书（含隐藏）'}
+          </button>
+        )}
       </div>
 
-      {/* 1. 核心指标卡（5 列纸媒数据网格） */}
+      <div className="flex-1 overflow-y-auto px-8 pt-8 pb-8">
+        {/* 1. 核心指标卡（5 列纸媒数据网格） */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
         <div className="p-4 rounded-xl bg-paper-card dark:bg-night-card border border-paper-border dark:border-night-border shadow-2xs">
           <div className="flex items-center justify-between text-xs text-paper-muted dark:text-night-muted mb-2">
@@ -508,7 +546,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
             {totalBooks} <span className="text-xs font-normal text-paper-muted dark:text-night-muted">本</span>
           </div>
           <div className="text-[11px] text-paper-muted/80 dark:text-night-muted/80 mt-1">
-            {hiddenSet.size > 0 ? `已排除隐藏 ${hiddenSet.size} 本` : '书架在读藏书'}
+            {hiddenSet.size > 0 && excludeHiddenBooks ? `已排除隐藏 ${hiddenSet.size} 本` : '全部藏书口径'}
           </div>
         </div>
 
@@ -592,39 +630,67 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            {/* 左：今日进度 & 累计统计 */}
+            {/* 左：当前聚焦日期（默认今日，选中柱条/热力图日期后实时切换为该日阅读时长） */}
             <div className="lg:col-span-5 space-y-4">
               <div className="p-4 rounded-xl bg-paper-drawer/70 dark:bg-night-drawer/70 border border-paper-border/50 dark:border-night-border/50 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-paper-muted dark:text-night-muted font-medium">今日阅读进度</span>
-                  {todayGoalMet ? (
-                    <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-paper-muted dark:text-night-muted font-medium truncate">
+                      {selectedDate ? `${selectedDate} 阅读时长` : '今日阅读进度'}
+                    </span>
+                    {selectedDate && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDate(null)}
+                        className="px-1.5 py-0.5 rounded bg-paper-card dark:bg-night-card border border-paper-border dark:border-night-border text-[10px] text-paper-terracotta dark:text-night-terracotta hover:opacity-80 transition-opacity flex-shrink-0"
+                      >
+                        回到今日
+                      </button>
+                    )}
+                  </div>
+                  {focusGoalMet ? (
+                    <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium flex-shrink-0">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>已达成目标</span>
                     </span>
                   ) : (
-                    <span className="font-mono text-paper-muted dark:text-night-muted">{todayGoalPct}%</span>
+                    <span className="font-mono text-paper-muted dark:text-night-muted flex-shrink-0">
+                      {focusGoalPct}%
+                    </span>
                   )}
                 </div>
-                <div className="flex items-baseline justify-between">
+                <div className="flex items-baseline justify-between gap-2">
                   <span className="font-serif text-2xl font-bold text-paper-text dark:text-night-text">
-                    {formatReadingDuration(readingStats.todayReadingSec)}
+                    {formatReadingDuration(focusSec)}
                   </span>
-                  {readingStats.dailyGoalSec > 0 && (
+                  {focusGoalSec > 0 && (
                     <span className="text-xs text-paper-muted dark:text-night-muted">
-                      每日目标 {formatReadingDuration(readingStats.dailyGoalSec)}
+                      每日目标 {formatReadingDuration(focusGoalSec)}
                     </span>
                   )}
                 </div>
                 <div className="w-full h-2 rounded-full bg-black/5 dark:bg-white/10 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all ${
-                      todayGoalMet
+                      focusGoalMet
                         ? 'bg-emerald-500'
                         : 'bg-paper-terracotta dark:bg-night-terracotta'
                     }`}
-                    style={{ width: `${Math.max(readingStats.todayReadingSec > 0 ? 4 : 0, todayGoalPct)}%` }}
+                    style={{ width: `${Math.max(focusSec > 0 ? 4 : 0, focusGoalPct)}%` }}
                   />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-paper-muted dark:text-night-muted pt-0.5">
+                  {selectedDate ? (
+                    <>
+                      <span>今日已读：{formatReadingDuration(readingStats.todayReadingSec)}</span>
+                      <span>当日划线：{selectedDateAnnotations.length} 条</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>今日划线：{todayAnnotationsCount} 条</span>
+                      <span>点击右侧柱条或热力图可回溯任意日期</span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -652,9 +718,15 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
 
             {/* 右：近期每日阅读时长趋势柱状图 */}
             <div className="lg:col-span-7">
-              <div className="flex items-center justify-between text-xs text-paper-muted dark:text-night-muted mb-3">
+              <div className="flex items-center justify-between gap-2 text-xs text-paper-muted dark:text-night-muted mb-3">
                 <span>近期活跃日每日阅读时长</span>
-                <span className="text-[11px]">点击任意柱条可查看当日书籍与划线</span>
+                {selectedDate ? (
+                  <span className="text-[11px] text-paper-terracotta dark:text-night-terracotta font-medium">
+                    已选 {selectedDate} · {formatReadingDuration(selectedDayReading?.readingTimeSec || 0)}
+                  </span>
+                ) : (
+                  <span className="text-[11px]">点击任意柱条可查看当日阅读详情</span>
+                )}
               </div>
               {recentReadingDays.length === 0 ? (
                 <p className="text-xs text-paper-muted py-8 text-center">暂无每日阅读时长记录</p>
@@ -668,26 +740,37 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     return recentReadingDays.map(day => {
                       const pct = Math.max(8, Math.round((day.readingTimeSec / maxSec) * 100));
                       const isSelected = selectedDate === day.date;
-                      const mins = Math.max(1, Math.round(day.readingTimeSec / 60));
+                      const barLabel =
+                        day.readingTimeSec < 60
+                          ? `${Math.max(1, Math.round(day.readingTimeSec))}s`
+                          : `${Math.round(day.readingTimeSec / 60)}m`;
                       return (
                         <button
                           type="button"
                           key={day.date}
-                          onClick={() => setSelectedDate(isSelected ? null : day.date)}
+                          onClick={() => handleToggleDate(day.date)}
                           title={`${day.date}：阅读 ${formatReadingDuration(day.readingTimeSec)}${day.goalMet ? '（已达标）' : ''}`}
-                          className="flex-1 flex flex-col items-center justify-end h-full group cursor-pointer"
+                          className="flex-1 flex flex-col items-center justify-end h-full min-h-0 group cursor-pointer"
                         >
-                          <span className="text-[9px] font-mono text-paper-muted dark:text-night-muted mb-1 opacity-80 group-hover:opacity-100">
-                            {mins}m
+                          <span
+                            className={`text-[9px] font-mono mb-1 flex-shrink-0 ${
+                              isSelected
+                                ? 'text-paper-terracotta dark:text-night-terracotta font-semibold opacity-100'
+                                : 'text-paper-muted dark:text-night-muted opacity-80 group-hover:opacity-100'
+                            }`}
+                          >
+                            {barLabel}
                           </span>
-                          <div
-                            style={{ height: `${pct}%` }}
-                            className={`w-full max-w-[26px] rounded-t-md transition-all ${
-                              day.goalMet
-                                ? 'bg-emerald-500/80 dark:bg-emerald-400/80 group-hover:bg-emerald-500'
-                                : 'bg-paper-terracotta/65 dark:bg-night-terracotta/65 group-hover:bg-paper-terracotta'
-                            } ${isSelected ? 'ring-2 ring-paper-text dark:ring-night-text' : ''}`}
-                          />
+                          <div className="flex-1 w-full flex items-end justify-center min-h-0">
+                            <div
+                              style={{ height: `${pct}%` }}
+                              className={`w-full max-w-[26px] rounded-t-md transition-all ${
+                                day.goalMet
+                                  ? 'bg-emerald-500/80 dark:bg-emerald-400/80 group-hover:bg-emerald-500'
+                                  : 'bg-paper-terracotta/65 dark:bg-night-terracotta/65 group-hover:bg-paper-terracotta'
+                              } ${isSelected ? 'ring-2 ring-paper-text dark:ring-night-text' : ''}`}
+                            />
+                          </div>
                         </button>
                       );
                     });
@@ -697,7 +780,14 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               {recentReadingDays.length > 0 && (
                 <div className="flex gap-2 text-[9px] font-mono text-paper-muted dark:text-night-muted mt-1.5 text-center">
                   {recentReadingDays.map(day => (
-                    <span key={day.date} className="flex-1 truncate">
+                    <span
+                      key={day.date}
+                      className={`flex-1 truncate ${
+                        selectedDate === day.date
+                          ? 'text-paper-terracotta dark:text-night-terracotta font-semibold'
+                          : ''
+                      }`}
+                    >
                       {day.date.slice(5)}
                     </span>
                   ))}
@@ -866,7 +956,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                           type="button"
                           key={cell.dateKey}
                           onClick={() =>
-                            isClickable && setSelectedDate(isSelected ? null : cell.dateKey)
+                            isClickable && handleToggleDate(cell.dateKey)
                           }
                           title={tooltip}
                           className={`w-[11px] h-[11px] rounded-[2px] transition-transform ${colorClass} ${
@@ -885,15 +975,15 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         {/* 图例 + 活跃日期快捷胶囊 */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-2 border-t border-paper-border/60 dark:border-night-border/60">
           {activeDatesSorted.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="text-xs text-paper-muted dark:text-night-muted mr-1">活跃阅读日：</span>
-              {activeDatesSorted.map(({ dateKey, label }) => {
+              {(showAllActiveDates ? activeDatesSorted : activeDatesSorted.slice(0, 6)).map(({ dateKey, label }) => {
                 const isSelected = selectedDate === dateKey;
                 return (
                   <button
                     type="button"
                     key={dateKey}
-                    onClick={() => setSelectedDate(isSelected ? null : dateKey)}
+                    onClick={() => handleToggleDate(dateKey)}
                     className={`px-2 py-0.5 rounded-full text-[11px] font-mono transition-colors ${
                       isSelected
                         ? 'bg-paper-terracotta dark:bg-night-terracotta text-white font-medium'
@@ -904,6 +994,15 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   </button>
                 );
               })}
+              {activeDatesSorted.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllActiveDates(prev => !prev)}
+                  className="px-2 py-0.5 rounded-full text-[11px] text-paper-terracotta dark:text-night-terracotta hover:underline"
+                >
+                  {showAllActiveDates ? '收起' : `展开更多 (${activeDatesSorted.length - 6})`}
+                </button>
+              )}
             </div>
           ) : (
             <span className="text-xs text-paper-muted dark:text-night-muted">暂无带时间戳的活跃记录</span>
@@ -936,42 +1035,45 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
             <span>多</span>
           </div>
         </div>
+      </div>
 
-        {/* 选中日期的当日完整阅读与思考回溯（联动阅读时长 + 活跃书籍 + 划线批注） */}
-        {selectedDate &&
-          (selectedDateAnnotations.length > 0 ||
-            Boolean(selectedDayReading && selectedDayReading.readingTimeSec > 0) ||
-            selectedDayOpenedBooks.length > 0) && (
-          <div
-            data-testid="insights-daily-review"
-            className="mt-5 pt-4 border-t border-paper-border dark:border-night-border space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-paper-terracotta dark:text-night-terracotta">
-                  📅 {selectedDate} 当日阅读回溯
+      {/* 2.5 固定高度的当日阅读与思考回溯面板（置于热力图下方，切换任意日期均不引发页面上下跳动） */}
+      <div
+        data-testid={hasDailyReviewContent ? 'insights-daily-review' : 'insights-daily-review-empty'}
+        className={`mb-8 p-6 rounded-2xl bg-paper-card dark:bg-night-card border shadow-2xs h-[280px] flex flex-col transition-colors ${
+          hasDailyReviewContent
+            ? 'border-paper-terracotta/40 dark:border-night-terracotta/40'
+            : 'border-paper-border dark:border-night-border'
+        }`}
+      >
+        {hasDailyReviewContent && selectedDate ? (
+          <>
+            <div className="flex-shrink-0 flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-paper-border/60 dark:border-night-border/60">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="font-serif text-base font-bold text-paper-terracotta dark:text-night-terracotta">
+                  📅 {selectedDate}{selectedDateWeekday ? `（${selectedDateWeekday}）` : ''} 当日阅读回溯
                 </span>
                 {selectedDayReading && selectedDayReading.readingTimeSec > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium">
                     阅读 {formatReadingDuration(selectedDayReading.readingTimeSec)}
                     {selectedDayReading.goalMet ? ' · 已达标' : ''}
                   </span>
                 )}
-                <span className="text-paper-muted dark:text-night-muted">
-                  （{selectedDateAnnotations.length} 条划线）
+                <span className="text-xs text-paper-muted dark:text-night-muted">
+                  {selectedDateAnnotations.length} 条划线
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDate(null)}
-                className="text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text"
+                className="text-xs px-2.5 py-1 rounded-lg bg-paper-drawer dark:bg-night-drawer text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text transition-colors"
               >
-                收起
+                清除选择
               </button>
             </div>
 
             {selectedDayOpenedBooks.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="flex-shrink-0 flex flex-wrap items-center gap-1.5 text-[11px] pt-3">
                 <span className="text-paper-muted dark:text-night-muted">当日在读书籍：</span>
                 {selectedDayOpenedBooks.map(b => (
                   <button
@@ -987,79 +1089,93 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               </div>
             )}
 
-            {selectedDateAnnotations.length === 0 ? (
-              <p className="text-xs text-paper-muted dark:text-night-muted py-3">
-                当日有 Apple Books 阅读记录，但未留下新的划线笔记。
-              </p>
-            ) : (
-            <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-              {selectedDateAnnotations.map(a => {
-                const targetBook = bookMap.get(a.assetId);
-                const sem = semanticMap.get(a.colorKey);
-                return (
-                  <div
-                    key={a.uuid}
-                    className="p-3.5 rounded-xl bg-paper-drawer/70 dark:bg-night-drawer/70 border border-paper-border/50 dark:border-night-border/50 text-xs space-y-2 relative overflow-hidden"
-                  >
-                    <div
-                      className="absolute left-0 top-0 bottom-0 w-1"
-                      style={{ backgroundColor: sem?.hexColor || '#B85D3B' }}
-                    />
-                    <div className="flex items-center justify-between gap-2 pl-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {targetBook ? (
-                          <button
-                            type="button"
-                            onClick={() => onSelectBook(targetBook)}
-                            className="font-serif font-semibold text-paper-text dark:text-night-text hover:text-paper-terracotta dark:hover:text-night-terracotta flex items-center gap-1 truncate transition-colors"
-                            title="点击进入本书精读详情"
-                          >
-                            <span>《{targetBook.title}》</span>
-                            <ArrowUpRight className="w-3 h-3 flex-shrink-0" />
-                          </button>
-                        ) : (
-                          <span className="font-serif font-semibold text-paper-text dark:text-night-text truncate">
-                            《{a.bookTitle || '未知书籍'}》
-                          </span>
-                        )}
-                        <span className="text-paper-muted dark:text-night-muted truncate">
-                          · {a.chapterTitle || '默认章节'}
-                        </span>
-                      </div>
-                      {sem && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/80 dark:bg-night-card text-paper-muted dark:text-night-muted flex-shrink-0">
-                          {sem.label}
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="font-serif text-sm text-paper-text dark:text-night-text leading-relaxed pl-2">
-                      “{a.selectedText}”
-                    </p>
-
-                    {(a.note || a.customNote) && (
-                      <div className="pl-2 space-y-1 text-[11px] text-paper-muted dark:text-night-muted">
-                        {a.note && (
-                          <p className="bg-white/60 dark:bg-night-card/60 px-2.5 py-1.5 rounded-md">
-                            <span className="font-medium text-paper-text/80 dark:text-night-text/80">想法：</span>
-                            {a.note}
-                          </p>
-                        )}
-                        {a.customNote && (
-                          <p className="bg-paper-terracotta/5 dark:bg-night-terracotta/10 px-2.5 py-1.5 rounded-md">
-                            <span className="font-medium text-paper-terracotta dark:text-night-terracotta">
-                              延伸思考：
+            <div className="flex-1 min-h-0 overflow-y-auto pt-3 pr-1">
+              {selectedDateAnnotations.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-paper-muted dark:text-night-muted">
+                  {selectedDayReading && selectedDayReading.readingTimeSec > 0
+                    ? `当日在 Apple Books 阅读了 ${formatReadingDuration(selectedDayReading.readingTimeSec)}，未留下新的划线笔记。`
+                    : '当日有 Apple Books 阅读记录，但未留下新的划线笔记。'}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {selectedDateAnnotations.map(a => {
+                    const targetBook = bookMap.get(a.assetId);
+                    const sem = semanticMap.get(a.colorKey);
+                    return (
+                      <div
+                        key={a.uuid}
+                        className="p-3.5 rounded-xl bg-paper-drawer/70 dark:bg-night-drawer/70 border border-paper-border/50 dark:border-night-border/50 text-xs space-y-2 relative overflow-hidden"
+                      >
+                        <div
+                          className="absolute left-0 top-0 bottom-0 w-1"
+                          style={{ backgroundColor: sem?.hexColor || '#B85D3B' }}
+                        />
+                        <div className="flex items-center justify-between gap-2 pl-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {targetBook ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectBook(targetBook)}
+                                className="font-serif font-semibold text-paper-text dark:text-night-text hover:text-paper-terracotta dark:hover:text-night-terracotta flex items-center gap-1 truncate transition-colors"
+                                title="点击进入本书精读详情"
+                              >
+                                <span>《{targetBook.title}》</span>
+                                <ArrowUpRight className="w-3 h-3 flex-shrink-0" />
+                              </button>
+                            ) : (
+                              <span className="font-serif font-semibold text-paper-text dark:text-night-text truncate">
+                                《{a.bookTitle || '未知书籍'}》
+                              </span>
+                            )}
+                            <span className="text-paper-muted dark:text-night-muted truncate">
+                              · {a.chapterTitle || '默认章节'}
                             </span>
-                            {a.customNote}
-                          </p>
+                          </div>
+                          {sem && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/80 dark:bg-night-card text-paper-muted dark:text-night-muted flex-shrink-0">
+                              {sem.label}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="font-serif text-sm text-paper-text dark:text-night-text leading-relaxed pl-2">
+                          “{a.selectedText}”
+                        </p>
+
+                        {(a.note || a.customNote) && (
+                          <div className="pl-2 space-y-1 text-[11px] text-paper-muted dark:text-night-muted">
+                            {a.note && (
+                              <p className="bg-white/60 dark:bg-night-card/60 px-2.5 py-1.5 rounded-md">
+                                <span className="font-medium text-paper-text/80 dark:text-night-text/80">想法：</span>
+                                {a.note}
+                              </p>
+                            )}
+                            {a.customNote && (
+                              <p className="bg-paper-terracotta/5 dark:bg-night-terracotta/10 px-2.5 py-1.5 rounded-md">
+                                <span className="font-medium text-paper-terracotta dark:text-night-terracotta">
+                                  延伸思考：
+                                </span>
+                                {a.customNote}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            )}
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 text-paper-muted dark:text-night-muted">
+            <Calendar className="w-6 h-6 text-paper-terracotta/60 dark:text-night-terracotta/60" />
+            <p className="text-sm font-medium text-paper-text/80 dark:text-night-text/80">
+              当日阅读回溯
+            </p>
+            <p className="text-xs max-w-md">
+              点击上方阅读时长柱条、热力图方格或活跃阅读日，在此固定区域查看当日阅读时长、在读书籍与完整划线笔记。
+            </p>
           </div>
         )}
       </div>
@@ -1134,21 +1250,23 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               const heightPct = count > 0 ? Math.max(12, Math.round((count / maxWeekdayCount) * 100)) : 5;
               const isWeekend = idx >= 5;
               return (
-                <div key={WEEKDAY_NAMES[idx]} className="flex-1 flex flex-col items-center justify-end h-full">
-                  <span className="text-[10px] font-mono text-paper-muted dark:text-night-muted mb-1">
+                <div key={WEEKDAY_NAMES[idx]} className="flex-1 flex flex-col items-center justify-end h-full min-h-0">
+                  <span className="text-[10px] font-mono text-paper-muted dark:text-night-muted mb-1 flex-shrink-0">
                     {count > 0 ? count : ''}
                   </span>
-                  <div
-                    style={{ height: `${heightPct}%` }}
-                    title={`${WEEKDAY_NAMES[idx]}：${count} 条记录`}
-                    className={`w-full max-w-[32px] rounded-t-md transition-all ${
-                      count === 0
-                        ? 'bg-paper-drawer dark:bg-night-drawer'
-                        : isWeekend
-                        ? 'bg-amber-500/80 dark:bg-amber-400/80'
-                        : 'bg-paper-terracotta/75 dark:bg-night-terracotta/75'
-                    }`}
-                  />
+                  <div className="flex-1 w-full flex items-end justify-center min-h-0">
+                    <div
+                      style={{ height: `${heightPct}%` }}
+                      title={`${WEEKDAY_NAMES[idx]}：${count} 条记录`}
+                      className={`w-full max-w-[32px] rounded-t-md transition-all ${
+                        count === 0
+                          ? 'bg-paper-drawer dark:bg-night-drawer'
+                          : isWeekend
+                          ? 'bg-amber-500/80 dark:bg-amber-400/80'
+                          : 'bg-paper-terracotta/75 dark:bg-night-terracotta/75'
+                      }`}
+                    />
+                  </div>
                 </div>
               );
             })}
@@ -1203,7 +1321,14 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                         </button>
                         <span className="font-mono text-[11px] text-paper-muted dark:text-night-muted flex-shrink-0">
                           {b.highlightsCount} 条{stat && stat.withNotes > 0 ? ` · ${stat.withNotes} 批注` : ''} ·{' '}
-                          {Math.round((b.readingProgress || 0) * 100)}%
+                          {Math.min(
+                            100,
+                            Math.round(
+                              (b.readingProgress || 0) <= 1
+                                ? (b.readingProgress || 0) * 100
+                                : (b.readingProgress || 0)
+                            )
+                          )}%
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-paper-drawer dark:bg-night-drawer overflow-hidden">
@@ -1362,6 +1487,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 };

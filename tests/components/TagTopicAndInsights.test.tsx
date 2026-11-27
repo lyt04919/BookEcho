@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { TagTopicView, formatTagTopicMarkdown } from '../../src/components/TagTopicView';
 import {
   InsightsView,
   resolveAnnotationTimestamp,
@@ -82,44 +81,6 @@ const mockAnnotations: AnnotationItem[] = [
     tags: ['心智模型']
   }
 ];
-
-describe('TagTopicView Component', () => {
-  it('should aggregate cross-book annotations matching the selected tag', () => {
-    const html = renderToStaticMarkup(
-      <TagTopicView
-        tag="心智模型"
-        annotations={mockAnnotations}
-        books={mockBooks}
-        colorSemantics={mockColorSemantics}
-        onClearTag={vi.fn()}
-        onSelectBook={vi.fn()}
-        onToggleStar={vi.fn()}
-        onUpdateCustomNote={vi.fn()}
-        onAddTag={vi.fn()}
-        onRemoveTag={vi.fn()}
-        onOpenQuoteModal={vi.fn()}
-        onRequestContext={vi.fn()}
-      />
-    );
-
-    expect(html).toContain('#心智模型');
-    expect(html).toContain('跨书主题聚合工作台');
-    expect(html).toContain('《纳瓦尔宝典》');
-    expect(html).toContain('《穷查理宝典》');
-    expect(html).toContain('追求财富，而不是追求金钱或地位。');
-    expect(html).toContain('反过来想，总是反过来想。');
-    expect(html).toContain('导出主题综述 Markdown');
-  });
-
-  it('should format cross-book topic Markdown accurately', () => {
-    const md = formatTagTopicMarkdown('心智模型', mockAnnotations, mockBooks);
-    expect(md).toContain('topic: "#心智模型"');
-    expect(md).toContain('booksCount: 2');
-    expect(md).toContain('## 《纳瓦尔宝典》（埃里克·乔根森）');
-    expect(md).toContain('## 《穷查理宝典》（查理·芒格）');
-    expect(md).toContain('> “反过来想，总是反过来想。”');
-  });
-});
 
 describe('InsightsView Component', () => {
   it('should render editorial statistics, activity heatmap, top books and color semantics breakdown', () => {
@@ -248,6 +209,40 @@ describe('InsightsView Component', () => {
     expect(html).toContain('按划线笔记');
     expect(html).toContain('按阅读时长');
     expect(html).toContain('阅读 44 分钟');
+    expect(html).toContain(`${targetDate} 阅读时长`);
+    expect(html).toContain('回到今日');
+  });
+
+  it('should display selected date duration in summary card and bar chart even when annotations are empty for that date', () => {
+    const html = renderToStaticMarkup(
+      <InsightsView
+        books={mockBooks}
+        annotations={mockAnnotations}
+        colorSemantics={mockColorSemantics}
+        onSelectBook={vi.fn()}
+        defaultSelectedDate="2026-11-07"
+        readingStats={{
+          available: true,
+          todayReadingSec: 0,
+          dailyGoalSec: 1200,
+          currentStreakDays: 0,
+          allTimeRecordStreakDays: 3,
+          currentYearBooksFinished: 2,
+          yearlyBooksFinishedGoal: 12,
+          totalReadingSec: 1944,
+          dailyHistory: [
+            { date: '2026-11-07', readingTimeSec: 1920, readingGoalSec: 1200, goalMet: true },
+            { date: '2026-11-26', readingTimeSec: 24, readingGoalSec: 1200, goalMet: false }
+          ]
+        }}
+      />
+    );
+    expect(html).toContain('2026-11-07 阅读时长');
+    expect(html).toContain('32 分钟');
+    expect(html).toContain('今日已读：0 分钟');
+    expect(html).toContain('data-testid="insights-daily-review"');
+    expect(html).toContain('当日在 Apple Books 阅读了 32 分钟，未留下新的划线笔记。');
+    expect(html).toContain('24s');
   });
 });
 

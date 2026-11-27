@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   BookItem,
   AnnotationItem,
@@ -85,6 +85,16 @@ export const BookDetailView: React.FC<BookDetailViewProps> = ({
   const [onlyStarred, setOnlyStarred] = useState(false);
   const [onlyNotes, setOnlyNotes] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
+  const lastSpyChapterRef = useRef<string | null>(activeChapter);
+  const scrollSpyLockUntilRef = useRef<number>(0);
+
+  // 当父组件因侧边栏点击等切换 activeChapter 时，短暂锁定 Scroll Spy 以避免平滑滚动过程误覆写目标章节
+  useEffect(() => {
+    if (activeChapter !== lastSpyChapterRef.current) {
+      lastSpyChapterRef.current = activeChapter;
+      scrollSpyLockUntilRef.current = Date.now() + 700;
+    }
+  }, [activeChapter]);
 
   // 统计本书实际用过的颜色及数量
   const colorCountMap: Partial<Record<HighlightColor, number>> = {};
@@ -141,44 +151,53 @@ export const BookDetailView: React.FC<BookDetailViewProps> = ({
     setSearchKeyword('');
   };
 
-  // Scroll Spy: 滚动时检测当前处于视口顶部的章节
+  // Scroll Spy: 滚动时检测当前处于视口顶部的章节；触底时激活最后一个短章节
   const handleContainerScroll = (e: React.UIEvent<HTMLDivElement>) => {
     if (!onActiveChapterChange) return;
+    if (Date.now() < scrollSpyLockUntilRef.current) return;
+
     const container = e.currentTarget;
     const sections = container.querySelectorAll('section[data-chapter-title]');
-    let currentChap: string | null = null;
+    if (sections.length === 0) return;
 
-    for (let i = 0; i < sections.length; i++) {
-      const sec = sections[i] as HTMLElement;
-      const rect = sec.getBoundingClientRect();
+    let currentChap: string | null = null;
+    const isAtBottom =
+      container.scrollTop > 0 &&
+      container.scrollTop + container.clientHeight >= container.scrollHeight - 24;
+
+    if (isAtBottom) {
+      currentChap = sections[sections.length - 1].getAttribute('data-chapter-title');
+    } else {
       const containerRect = container.getBoundingClientRect();
-      if (rect.top - containerRect.top <= 140) {
-        currentChap = sec.getAttribute('data-chapter-title');
+      for (let i = 0; i < sections.length; i++) {
+        const sec = sections[i] as HTMLElement;
+        const rect = sec.getBoundingClientRect();
+        if (rect.top - containerRect.top <= 140) {
+          currentChap = sec.getAttribute('data-chapter-title');
+        }
       }
     }
 
-    if (currentChap) {
+    if (currentChap && currentChap !== lastSpyChapterRef.current) {
+      lastSpyChapterRef.current = currentChap;
       onActiveChapterChange(currentChap);
     }
   };
 
   return (
-    <div
-      onScroll={handleContainerScroll}
-      className="flex-1 overflow-y-auto bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text p-8"
-    >
-      {/* 顶栏导航 */}
-      <div className="flex items-center justify-between pb-6 mb-8 border-b border-paper-border dark:border-night-border app-drag">
+    <div className="flex-1 flex flex-col overflow-hidden bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
+      {/* 顶栏导航（固定非滚动，支持窗口拖拽） */}
+      <div className="flex-shrink-0 flex items-center justify-between px-8 pt-8 pb-6 border-b border-paper-border dark:border-night-border app-drag">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-sm text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text transition-colors"
+          className="app-no-drag flex items-center gap-1.5 text-sm text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text transition-colors"
           aria-label="返回全部书架"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>返回全部书架</span>
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 app-no-drag">
           {onTogglePinBook && (
             <button
               onClick={() => onTogglePinBook(book.assetId)}
@@ -214,7 +233,11 @@ export const BookDetailView: React.FC<BookDetailViewProps> = ({
         </div>
       </div>
 
-      {/* 书籍信息横幅 */}
+      <div
+        onScroll={handleContainerScroll}
+        className="flex-1 overflow-y-auto px-8 pt-8 pb-8"
+      >
+        {/* 书籍信息横幅 */}
       <div className="flex gap-6 mb-8 pb-8 border-b border-paper-border/60 dark:border-night-border/60">
         <div className="w-24 h-32 rounded-lg bg-paper-card dark:bg-night-card border border-paper-border dark:border-night-border flex-shrink-0 overflow-hidden shadow-sm">
           {book.coverUrl ? (
@@ -232,7 +255,15 @@ export const BookDetailView: React.FC<BookDetailViewProps> = ({
             {book.author || '未知作者'} · {book.genre || '未分类'}
           </p>
           <p className="text-xs text-paper-muted/80 dark:text-night-muted/80">
-            共精选 {annotations.length} 条划线笔记 · 阅读进度 {Math.round((book.readingProgress || 0) * 100)}%
+            共精选 {annotations.length} 条划线笔记 · 阅读进度{' '}
+            {Math.min(
+              100,
+              Math.round(
+                (book.readingProgress || 0) <= 1
+                  ? (book.readingProgress || 0) * 100
+                  : (book.readingProgress || 0)
+              )
+            )}%
           </p>
         </div>
       </div>
@@ -504,6 +535,7 @@ export const BookDetailView: React.FC<BookDetailViewProps> = ({
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 };

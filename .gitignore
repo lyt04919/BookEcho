@@ -14,3 +14,6 @@ release
 .DS_Store
 *.local
 .superpowers
+swift/.build
+swift/.swiftpm
+swift/dist

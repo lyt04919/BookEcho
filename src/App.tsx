@@ -52,7 +52,7 @@ export default function App() {
   const [currentAnnotations, setCurrentAnnotations] = useState<AnnotationItem[]>([]);
   const [colorSemantics, setColorSemantics] = useState<ColorSemanticConfig[]>(DEFAULT_SEMANTICS);
   const [tags, setTags] = useState<string[]>([]);
-  const [selectedColor, setSelectedColor] = useState<HighlightColor | null>(null);
+  const [_selectedColor] = useState<HighlightColor | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchResults, setSearchResults] = useState<AnnotationItem[]>([]);
@@ -307,26 +307,33 @@ export default function App() {
     });
   };
 
-  // 全局搜索触发（防抖 250ms，演示模式在前端内存中基于 activeAnnotations 搜索，避免污染）
+  // 全局搜索触发（防抖 250ms；输入变更时先清空旧查询结果并校验请求有效期，防止旧词结果闪烁）
   useEffect(() => {
+    let cancelled = false;
+    setSearchResults([]);
+    if (isDemoMode || !searchKeyword.trim()) {
+      return;
+    }
+
     const timer = setTimeout(async () => {
-      if (isDemoMode) {
-        setSearchResults([]);
-        return;
-      }
-      if (searchKeyword.trim() && typeof window !== 'undefined' && window.bookEchoAPI) {
+      if (typeof window !== 'undefined' && window.bookEchoAPI) {
         try {
           const results = await window.bookEchoAPI.searchAnnotations(searchKeyword.trim());
-          setSearchResults(results || []);
+          if (!cancelled) {
+            setSearchResults(results || []);
+          }
         } catch (err) {
           console.error('Failed to search annotations', err);
-          setSearchResults([]);
+          if (!cancelled) {
+            setSearchResults([]);
+          }
         }
-      } else {
-        setSearchResults([]);
       }
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [searchKeyword, isDemoMode]);
 
   // 更新星标
@@ -337,6 +344,9 @@ export default function App() {
     if (!item) return;
     const nextStarred = !item.isStarred;
     setCurrentAnnotations(prev =>
+      prev.map(a => (a.uuid === uuid ? { ...a, isStarred: nextStarred } : a))
+    );
+    setSearchResults(prev =>
       prev.map(a => (a.uuid === uuid ? { ...a, isStarred: nextStarred } : a))
     );
     if (isDemoMode) {
@@ -360,6 +370,9 @@ export default function App() {
   // 更新延伸思考
   const handleUpdateCustomNote = async (uuid: string, note: string) => {
     setCurrentAnnotations(prev =>
+      prev.map(a => (a.uuid === uuid ? { ...a, customNote: note } : a))
+    );
+    setSearchResults(prev =>
       prev.map(a => (a.uuid === uuid ? { ...a, customNote: note } : a))
     );
     if (isDemoMode) {
@@ -437,12 +450,27 @@ export default function App() {
     handleOpenSettings('highlights');
   };
 
+  const resetWorkspaceSelections = () => {
+    setIsDemoMode(false);
+    setSelectedBook(null);
+    setSelectedTag(null);
+    setSelectedGraphNodeId(null);
+    setCurrentAnnotations([]);
+    setBookChapters([]);
+    setActiveChapter(null);
+    setReadingChapterContent(null);
+    setSearchKeyword('');
+    setSearchResults([]);
+  };
+
   const handleSelectCustomDir = async () => {
     if (typeof window !== 'undefined' && window.bookEchoAPI) {
       const selected = await window.bookEchoAPI.selectCustomDataDir();
       if (selected) {
         setCustomDataDir(selected);
-        loadInitialData();
+        resetWorkspaceSelections();
+        const loadedBooks = await loadInitialData();
+        showToast(`已切换数据目录：已加载 ${loadedBooks?.length || 0} 本书籍`);
       }
     }
   };
@@ -451,7 +479,9 @@ export default function App() {
     if (typeof window !== 'undefined' && window.bookEchoAPI) {
       await window.bookEchoAPI.setSetting('custom_apple_books_dir', '');
       setCustomDataDir(null);
-      loadInitialData();
+      resetWorkspaceSelections();
+      const loadedBooks = await loadInitialData();
+      showToast(`已恢复默认目录：已加载 ${loadedBooks?.length || 0} 本书籍`);
     }
   };
 
@@ -502,37 +532,19 @@ export default function App() {
 
   // 标签增删
   const handleAddTag = async (uuid: string, tag: string) => {
-    setCurrentAnnotations(prev =>
-      prev.map(a => {
-        if (a.uuid === uuid) {
-          const prevTags = a.tags || [];
-          return prevTags.includes(tag) ? a : { ...a, tags: [...prevTags, tag] };
-        }
-        return a;
-      })
-    );
+    const appendTag = (a: AnnotationItem) => {
+      if (a.uuid !== uuid) return a;
+      const prevTags = a.tags || [];
+      return prevTags.includes(tag) ? a : { ...a, tags: [...prevTags, tag] };
+    };
+    setCurrentAnnotations(prev => prev.map(appendTag));
+    setSearchResults(prev => prev.map(appendTag));
     if (isDemoMode) {
-      setDemoAnnotations(prev =>
-        prev.map(a => {
-          if (a.uuid === uuid) {
-            const prevTags = a.tags || [];
-            return prevTags.includes(tag) ? a : { ...a, tags: [...prevTags, tag] };
-          }
-          return a;
-        })
-      );
+      setDemoAnnotations(prev => prev.map(appendTag));
       setDemoTags(prev => (prev.includes(tag) ? prev : [...prev, tag]));
       return;
     }
-    setAllAnnotations(prev =>
-      prev.map(a => {
-        if (a.uuid === uuid) {
-          const prevTags = a.tags || [];
-          return prevTags.includes(tag) ? a : { ...a, tags: [...prevTags, tag] };
-        }
-        return a;
-      })
-    );
+    setAllAnnotations(prev => prev.map(appendTag));
     setTags(prev => (prev.includes(tag) ? prev : [...prev, tag]));
     if (typeof window !== 'undefined' && window.bookEchoAPI) {
       try {
@@ -546,18 +558,15 @@ export default function App() {
   };
 
   const handleRemoveTag = async (uuid: string, tag: string) => {
-    setCurrentAnnotations(prev =>
-      prev.map(a => (a.uuid === uuid ? { ...a, tags: (a.tags || []).filter(t => t !== tag) } : a))
-    );
+    const removeTag = (a: AnnotationItem) =>
+      a.uuid === uuid ? { ...a, tags: (a.tags || []).filter(t => t !== tag) } : a;
+    setCurrentAnnotations(prev => prev.map(removeTag));
+    setSearchResults(prev => prev.map(removeTag));
     if (isDemoMode) {
-      setDemoAnnotations(prev =>
-        prev.map(a => (a.uuid === uuid ? { ...a, tags: (a.tags || []).filter(t => t !== tag) } : a))
-      );
+      setDemoAnnotations(prev => prev.map(removeTag));
       return;
     }
-    setAllAnnotations(prev =>
-      prev.map(a => (a.uuid === uuid ? { ...a, tags: (a.tags || []).filter(t => t !== tag) } : a))
-    );
+    setAllAnnotations(prev => prev.map(removeTag));
     if (typeof window !== 'undefined' && window.bookEchoAPI) {
       try {
         await window.bookEchoAPI.removeTag(uuid, tag);
@@ -595,6 +604,12 @@ export default function App() {
     if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
 
     setCurrentAnnotations(prev =>
+      prev.map(a => ({
+        ...a,
+        tags: Array.from(new Set((a.tags || []).map(t => (t === cleanOld ? cleanNew : t))))
+      }))
+    );
+    setSearchResults(prev =>
       prev.map(a => ({
         ...a,
         tags: Array.from(new Set((a.tags || []).map(t => (t === cleanOld ? cleanNew : t))))
@@ -639,6 +654,9 @@ export default function App() {
     if (!clean) return;
 
     setCurrentAnnotations(prev =>
+      prev.map(a => ({ ...a, tags: (a.tags || []).filter(t => t !== clean) }))
+    );
+    setSearchResults(prev =>
       prev.map(a => ({ ...a, tags: (a.tags || []).filter(t => t !== clean) }))
     );
     if (selectedTag === clean) {
@@ -754,13 +772,11 @@ export default function App() {
           setCurrentTab(tab);
           setSelectedBook(null);
           setSelectedTag(null);
+          setSelectedGraphNodeId(null);
           setBookChapters([]);
           setActiveChapter(null);
           setReadingChapterContent(null);
         }}
-        colorSemantics={colorSemantics}
-        selectedColor={selectedColor}
-        onSelectColor={setSelectedColor}
         tags={activeTags}
         selectedTag={selectedTag}
         onSelectTag={setSelectedTag}
@@ -851,6 +867,7 @@ export default function App() {
             onOpenQuoteModal={anno => setActiveQuoteItem(anno)}
             onRequestContext={handleRequestContext}
             initialFocusedNodeId={selectedGraphNodeId || (selectedTag ? `tag:${selectedTag}` : null)}
+            onClearFocusedNode={() => setSelectedGraphNodeId(null)}
             isDarkMode={isDarkMode}
           />
         ) : currentTab === 'insights' ? (
@@ -895,8 +912,8 @@ export default function App() {
           />
         ) : currentTab === 'starred_notes' ? (
           /* 批注与星标独立专属汇总馆 */
-          <div className="flex-1 overflow-y-auto p-8 bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between pb-6 border-b border-paper-border dark:border-night-border mb-8 gap-4 app-drag">
+          <div className="flex-1 flex flex-col overflow-hidden bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
+            <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-end justify-between px-8 pt-8 pb-6 border-b border-paper-border dark:border-night-border gap-4 app-drag">
               <div>
                 <h2 className="text-3xl font-serif font-bold text-paper-text dark:text-night-text flex items-center gap-2">
                   <MessageSquareQuote className="w-7 h-7 text-paper-terracotta dark:text-night-terracotta" />
@@ -912,13 +929,15 @@ export default function App() {
                   onClick={() => {
                     setExportBookAssetId('__STARRED_NOTES__');
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-paper-terracotta dark:bg-night-terracotta text-white text-xs font-medium shadow-sm hover:opacity-95 transition-opacity"
+                  className="app-no-drag flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-paper-terracotta dark:bg-night-terracotta text-white text-xs font-medium shadow-sm hover:opacity-95 transition-opacity"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>导出笔记</span>
                 </button>
               )}
             </div>
+
+            <div className="flex-1 overflow-y-auto px-8 pt-8 pb-8">
 
             {starredAndNoteAnnos.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-24 text-center">
@@ -968,6 +987,7 @@ export default function App() {
                 ))}
               </div>
             )}
+            </div>
           </div>
         ) : selectedBook ? (
           <BookDetailView
@@ -1043,6 +1063,7 @@ export default function App() {
             '未知作者'
           }
           onClose={() => setActiveQuoteItem(null)}
+          onNotify={showToast}
         />
       )}
 
@@ -1088,6 +1109,8 @@ export default function App() {
               setExportBookAssetId(null);
               if (res?.success) {
                 showToast('已成功导出 Markdown 笔记');
+              } else {
+                showToast('已取消导出');
               }
             }
           }}
@@ -1130,15 +1153,6 @@ export default function App() {
         >
           {toastMessage}
         </div>
-      )}
-
-      {/* 全局窗口顶部无边框拖拽条（避开左上角红绿灯；弹窗打开时自动退避避免拦截关闭按钮点击） */}
-      {!isSettingsOpen && !activeQuoteItem && !exportBookAssetId && (
-        <div
-          className="fixed top-0 left-20 right-0 h-6 z-20 app-drag"
-          aria-hidden="true"
-          data-testid="window-drag-region"
-        />
       )}
     </div>
   );

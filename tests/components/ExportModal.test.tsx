@@ -125,11 +125,13 @@ describe('ExportModal Component', () => {
 
     try {
       ExportModal(createDefaultProps({ onClose }));
-      expect((global as any).window.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
+      expect((global as any).window.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function), true);
       if (listener) {
-        (listener as any)({ key: 'Escape' });
+        const stopPropagation = vi.fn();
+        (listener as any)({ key: 'Escape', stopPropagation });
+        expect(stopPropagation).toHaveBeenCalledTimes(1);
         expect(onClose).toHaveBeenCalledTimes(1);
-        (listener as any)({ key: 'Enter' });
+        (listener as any)({ key: 'Enter', stopPropagation });
         expect(onClose).toHaveBeenCalledTimes(1);
       }
     } finally {

@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { createMockAppleBooksDatabases } from './fixtures/mockDbGenerator';
-import { SnapshotSyncer, coreDataToUnixMs, mapStyleToColorKey } from '../electron/services/snapshotSyncer';
+import { SnapshotSyncer, coreDataToUnixMs, mapStyleToColorKey, resolveAppleBooksDirs } from '../electron/services/snapshotSyncer';
 
 describe('SnapshotSyncer & SQLite Extraction', () => {
   let tempDir: string;
@@ -143,5 +143,62 @@ describe('SnapshotSyncer & SQLite Extraction', () => {
     expect(booksFirst.length).toBe(booksSecond.length);
     // Snapshot should not have been overwritten or copied again
     expect(secondMtime).toBe(firstMtime);
+  });
+
+  it('should rethrow EPERM/EACCES errors instead of swallowing them as missing dirs', () => {
+    const syncer = new SnapshotSyncer({
+      customBkDir: mockPaths.bkDir,
+      customAeDir: mockPaths.aeDir,
+      cacheDir: cacheDir
+    });
+
+    const spy = vi.spyOn(fs, 'readdirSync').mockImplementation(() => {
+      const err = new Error('operation not permitted') as NodeJS.ErrnoException;
+      err.code = 'EPERM';
+      throw err;
+    });
+
+    try {
+      expect(() => syncer.extractBooks()).toThrow(/operation not permitted/);
+      expect(() => syncer.extractAnnotations()).toThrow(/operation not permitted/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('should resolve nested, direct, and flat Apple Books custom directories', () => {
+    // 1. Standard parent directory containing BKLibrary & AEAnnotation
+    expect(resolveAppleBooksDirs(tempDir)).toEqual({
+      bkDir: mockPaths.bkDir,
+      aeDir: mockPaths.aeDir
+    });
+
+    // 2. Selecting BKLibrary directly
+    expect(resolveAppleBooksDirs(mockPaths.bkDir)).toEqual({
+      bkDir: mockPaths.bkDir,
+      aeDir: mockPaths.aeDir
+    });
+
+    // 3. Selecting com.apple.iBooksX container root (Data/Documents/{BKLibrary,AEAnnotation})
+    const containerRoot = path.join(tempDir, 'com.apple.iBooksX');
+    const nestedBk = path.join(containerRoot, 'Data', 'Documents', 'BKLibrary');
+    const nestedAe = path.join(containerRoot, 'Data', 'Documents', 'AEAnnotation');
+    fs.mkdirSync(nestedBk, { recursive: true });
+    fs.mkdirSync(nestedAe, { recursive: true });
+    fs.writeFileSync(path.join(nestedBk, 'BKLibrary-1.sqlite'), '');
+    expect(resolveAppleBooksDirs(containerRoot)).toEqual({
+      bkDir: nestedBk,
+      aeDir: nestedAe
+    });
+
+    // 4. Selecting flat backup directory containing both sqlite files
+    const flatDir = path.join(tempDir, 'flat-backup');
+    fs.mkdirSync(flatDir, { recursive: true });
+    fs.writeFileSync(path.join(flatDir, 'BKLibrary-1.sqlite'), '');
+    fs.writeFileSync(path.join(flatDir, 'AEAnnotation-1.sqlite'), '');
+    expect(resolveAppleBooksDirs(flatDir)).toEqual({
+      bkDir: flatDir,
+      aeDir: flatDir
+    });
   });
 });

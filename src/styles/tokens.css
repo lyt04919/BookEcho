@@ -22,6 +22,8 @@ body {
 /* Electron 无边框/隐藏标题栏窗口拖拽支持 */
 .app-drag {
   -webkit-app-region: drag;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .app-no-drag,
@@ -33,4 +35,41 @@ body {
 .app-drag select,
 .app-drag [role="button"] {
   -webkit-app-region: no-drag;
+}
+
+@keyframes bookecho-enter {
+  from {
+    opacity: var(--be-enter-opacity, 1);
+    transform: translate3d(var(--be-enter-x, 0), var(--be-enter-y, 0), 0)
+      scale(var(--be-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@layer utilities {
+  .animate-in {
+    animation-name: bookecho-enter;
+    animation-duration: 150ms;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    animation-fill-mode: both;
+  }
+
+  .fade-in {
+    --be-enter-opacity: 0;
+  }
+
+  .zoom-in-95 {
+    --be-enter-scale: 0.95;
+  }
+
+  .slide-in-from-right {
+    --be-enter-x: 1.5rem;
+  }
+
+  .slide-in-from-bottom-2 {
+    --be-enter-y: 0.5rem;
+  }
 }

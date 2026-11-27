@@ -1,4 +1,13 @@
-import { BookItem, AnnotationItem, HighlightColor } from '../types/ipc';
+import { BookItem, AnnotationItem, HighlightColor, ColorSemanticConfig } from '../types/ipc';
+
+const COLOR_ICONS: Record<HighlightColor, string> = {
+  yellow: '🟡',
+  green: '🟢',
+  blue: '🔵',
+  pink: '🌸',
+  purple: '🟣',
+  underline: '🔴'
+};
 
 const COLOR_EMOJIS: Record<HighlightColor, string> = {
   yellow: '🟡 核心论点',
@@ -9,11 +18,43 @@ const COLOR_EMOJIS: Record<HighlightColor, string> = {
   underline: '🔴 重点下划线'
 };
 
+/**
+ * Markdown 读书笔记导出器。
+ * 支持标准 Markdown 与 Obsidian Callout + YAML Frontmatter 两种格式的导出，以及全书库精选合集导出。
+ */
 export class MarkdownExporter {
+  private static escapeYamlString(value: string): string {
+    return value
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\r?\n/g, ' ');
+  }
+
+  private static resolveColorLabel(
+    colorKey: HighlightColor,
+    colorSemantics?: ColorSemanticConfig[]
+  ): string {
+    const custom = colorSemantics?.find(c => c.colorKey === colorKey);
+    if (custom?.label?.trim()) {
+      return `${COLOR_ICONS[colorKey] || '🟡'} ${custom.label.trim()}`;
+    }
+    return COLOR_EMOJIS[colorKey] || '🟡 高亮';
+  }
+  /**
+   * 为多行文本的每一行统一添加指定前缀（默认用于 Markdown 引用块 `> `）。
+   * @param text 原始多行文本
+   * @param prefix 行前缀，默认 `'> '`
+   * @returns 添加前缀后的行数组
+   */
   public static prefixLines(text: string, prefix = '> '): string[] {
     return text.split('\n').map(line => `${prefix}${line}`);
   }
 
+  /**
+   * 按章节名称对批注列表进行分组，保留原有遍历顺序。
+   * @param annotations 批注数组
+   * @returns 以章节名为键、批注数组为值的有序 `Map`
+   */
   public static groupAnnotationsByChapter(annotations: AnnotationItem[]): Map<string, AnnotationItem[]> {
     const map = new Map<string, AnnotationItem[]>();
     for (const anno of annotations) {
@@ -26,7 +67,18 @@ export class MarkdownExporter {
     return map;
   }
 
-  public static formatStandardMarkdown(book: BookItem, annotations: AnnotationItem[]): string {
+  /**
+   * 将单本书籍的高亮与批注格式化为通用标准 Markdown 文档。
+   * @param book 书籍元数据
+   * @param annotations 批注列表
+   * @param colorSemantics 可选色彩语义配置，用于输出颜色标签
+   * @returns 完整的 Markdown 文本
+   */
+  public static formatStandardMarkdown(
+    book: BookItem,
+    annotations: AnnotationItem[],
+    colorSemantics?: ColorSemanticConfig[]
+  ): string {
     const lines: string[] = [];
 
     lines.push(`# ${book.title}`);
@@ -47,9 +99,10 @@ export class MarkdownExporter {
 
       for (const item of items) {
         const star = item.isStarred ? '⭐ ' : '';
+        const colorTag = colorSemantics ? `\`${this.resolveColorLabel(item.colorKey, colorSemantics)}\` ` : '';
         const tagLine = item.tags && item.tags.length > 0 ? item.tags.map(t => `\`#${t}\``).join(' ') : '';
 
-        lines.push(...this.prefixLines(`${star}${item.selectedText}`));
+        lines.push(...this.prefixLines(`${star}${colorTag}${item.selectedText}`));
         lines.push('>');
 
         if (item.note) {
@@ -69,13 +122,24 @@ export class MarkdownExporter {
     return lines.join('\n');
   }
 
-  public static formatObsidianMarkdown(book: BookItem, annotations: AnnotationItem[]): string {
+  /**
+   * 将单本书籍的高亮与批注格式化为包含 YAML Frontmatter 与 `[!quote]` Callout 语法的 Obsidian 笔记。
+   * @param book 书籍元数据
+   * @param annotations 批注列表
+   * @param colorSemantics 可选色彩语义配置
+   * @returns Obsidian 兼容的 Markdown 文本
+   */
+  public static formatObsidianMarkdown(
+    book: BookItem,
+    annotations: AnnotationItem[],
+    colorSemantics?: ColorSemanticConfig[]
+  ): string {
     const lines: string[] = [];
 
     // YAML Frontmatter
     lines.push('---');
-    lines.push(`title: "${book.title.replace(/"/g, '\\"')}"`);
-    lines.push(`author: "${(book.author || '未知').replace(/"/g, '\\"')}"`);
+    lines.push(`title: "${this.escapeYamlString(book.title)}"`);
+    lines.push(`author: "${this.escapeYamlString(book.author || '未知')}"`);
     lines.push(`highlights_count: ${annotations.length}`);
     lines.push(`exported_at: "${new Date().toISOString()}"`);
     lines.push('tags:');
@@ -92,7 +156,7 @@ export class MarkdownExporter {
       lines.push('');
 
       for (const item of items) {
-        const calloutHeader = COLOR_EMOJIS[item.colorKey] || '🟡 高亮';
+        const calloutHeader = this.resolveColorLabel(item.colorKey, colorSemantics);
         const star = item.isStarred ? '⭐ ' : '';
         lines.push(`> [!quote] ${calloutHeader}`);
         lines.push(...this.prefixLines(`${star}${item.selectedText}`));
@@ -117,16 +181,25 @@ export class MarkdownExporter {
     return lines.join('\n');
   }
 
+  /**
+   * 将跨书籍的精选批注与星标合集按书名与章节聚合导出为 Markdown 文档。
+   * @param collectionTitle 合集标题
+   * @param annotations 跨书籍批注数组
+   * @param format 导出格式（`'standard'` 或 `'obsidian'`）
+   * @param colorSemantics 可选色彩语义配置
+   * @returns 聚合后的 Markdown 文本
+   */
   public static formatCollectionMarkdown(
     collectionTitle: string,
     annotations: AnnotationItem[],
-    format: 'standard' | 'obsidian'
+    format: 'standard' | 'obsidian',
+    colorSemantics?: ColorSemanticConfig[]
   ): string {
     const lines: string[] = [];
 
     if (format === 'obsidian') {
       lines.push('---');
-      lines.push(`title: "${collectionTitle.replace(/"/g, '\\"')}"`);
+      lines.push(`title: "${this.escapeYamlString(collectionTitle)}"`);
       lines.push(`highlights_count: ${annotations.length}`);
       lines.push(`exported_at: "${new Date().toISOString()}"`);
       lines.push('tags:');
@@ -165,7 +238,7 @@ export class MarkdownExporter {
           const tagLine = item.tags && item.tags.length > 0 ? item.tags.map(t => `#${t}`).join(' ') : '';
 
           if (format === 'obsidian') {
-            const calloutHeader = COLOR_EMOJIS[item.colorKey] || '🟡 高亮';
+            const calloutHeader = this.resolveColorLabel(item.colorKey, colorSemantics);
             lines.push(`> [!quote] ${calloutHeader}`);
             lines.push(...this.prefixLines(`${star}${item.selectedText}`));
             if (item.note) {

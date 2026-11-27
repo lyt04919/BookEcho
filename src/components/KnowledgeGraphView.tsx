@@ -47,6 +47,7 @@ export interface KnowledgeGraphViewProps {
   onOpenQuoteModal: (annotation: AnnotationItem) => void;
   onRequestContext: (annotation: AnnotationItem) => Promise<HighlightContextResult>;
   initialFocusedNodeId?: string | null;
+  onClearFocusedNode?: () => void;
   isDarkMode?: boolean;
 }
 
@@ -69,6 +70,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   onOpenQuoteModal,
   onRequestContext,
   initialFocusedNodeId = null,
+  onClearFocusedNode,
   isDarkMode: _isDarkMode = false
 }) => {
   // 视图与交互状态
@@ -80,11 +82,32 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   const [hoveredTag, setHoveredTag] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(initialFocusedNodeId);
   const [isCopiedGlobal, setIsCopiedGlobal] = useState(false);
+  const [isCopiedDrawer, setIsCopiedDrawer] = useState(false);
   const [copiedTopicTag, setCopiedTopicTag] = useState<string | null>(null);
+  const [pendingDeleteTag, setPendingDeleteTag] = useState<string | null>(null);
 
   useEffect(() => {
     setFocusedNodeId(initialFocusedNodeId);
   }, [initialFocusedNodeId]);
+
+  useEffect(() => {
+    if (!focusedNodeId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setFocusedNodeId(null);
+        onClearFocusedNode?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [focusedNodeId, onClearFocusedNode]);
+
+  useEffect(() => {
+    if (!pendingDeleteTag) return;
+    const timer = setTimeout(() => setPendingDeleteTag(null), 5000);
+    return () => clearTimeout(timer);
+  }, [pendingDeleteTag]);
 
   // 标签管理内部状态
   const [newTagName, setNewTagName] = useState('');
@@ -118,11 +141,11 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
 
   const handleDeleteTag = (tag: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (typeof window !== 'undefined' && window.confirm) {
-      if (!window.confirm(`确定要删除标签 #${tag} 吗？\n删除后各书籍中的相关划线不会被删除。`)) {
-        return;
-      }
+    if (pendingDeleteTag !== tag) {
+      setPendingDeleteTag(tag);
+      return;
     }
+    setPendingDeleteTag(null);
     onDeleteTag?.(tag);
     if (selectedTagFilter === tag) {
       setSelectedTagFilter('all');
@@ -235,12 +258,23 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   }, [focusedNodeId, annotations, bookMap]);
 
   // 导出 Markdown
-  const handleCopyClusterMarkdown = async (targetTag?: string) => {
-    const exportAnnos = targetTag
+  const handleCopyClusterMarkdown = async (
+    targetTag?: string,
+    overrideAnnotations?: AnnotationItem[],
+    overrideTitle?: string,
+    fromDrawer = false
+  ) => {
+    const exportAnnos = overrideAnnotations
+      ? overrideAnnotations
+      : targetTag
       ? annotations.filter(a => (a.tags || []).includes(targetTag))
       : filteredAnnotations;
 
-    const title = targetTag ? `知识主题汇聚 · #${targetTag}` : 'BookEcho 知识共鸣网络';
+    const title = overrideTitle
+      ? overrideTitle
+      : targetTag
+      ? `知识主题汇聚 · #${targetTag}`
+      : 'BookEcho 知识共鸣网络';
     const lines = [
       `# ${title}`,
       `> 关联思考数量：${exportAnnos.length} 条 · 导出时间：${new Date().toLocaleDateString()}\n`
@@ -260,7 +294,10 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(lines.join('\n'));
       }
-      if (targetTag) {
+      if (fromDrawer) {
+        setIsCopiedDrawer(true);
+        setTimeout(() => setIsCopiedDrawer(false), 2000);
+      } else if (targetTag) {
         setCopiedTopicTag(targetTag);
         setTimeout(() => setCopiedTopicTag(null), 2000);
       } else {
@@ -299,14 +336,14 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
           </div>
 
           {/* 视图排布切换器 */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 app-no-drag">
             <div className="flex items-center rounded-lg border border-paper-border dark:border-night-border overflow-hidden bg-paper-sidebar dark:bg-night-sidebar p-0.5 text-xs font-medium">
               <button
                 onClick={() => setViewMode('topic-clusters')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded transition-all ${
                   viewMode === 'topic-clusters'
                     ? 'bg-paper-terracotta dark:bg-night-terracotta text-white shadow-2xs'
-                    : 'text-paper-muted hover:text-paper-text'
+                    : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
                 }`}
                 title="按自定义 #标签 主题分组聚合跨书笔记"
               >
@@ -319,7 +356,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded transition-all ${
                   viewMode === 'global-stream'
                     ? 'bg-paper-terracotta dark:bg-night-terracotta text-white shadow-2xs'
-                    : 'text-paper-muted hover:text-paper-text'
+                    : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
                 }`}
                 title="全部高亮卡片网格平铺，悬停标签可高亮关联卡片"
               >
@@ -332,7 +369,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded transition-all ${
                   viewMode === 'book-clusters'
                     ? 'bg-paper-terracotta dark:bg-night-terracotta text-white shadow-2xs'
-                    : 'text-paper-muted hover:text-paper-text'
+                    : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
                 }`}
                 title="按书籍分组展示划线"
               >
@@ -344,7 +381,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
             {/* 导出按钮 */}
             <button
               onClick={() => handleCopyClusterMarkdown()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-paper-border dark:border-night-border hover:border-paper-terracotta text-xs font-medium text-paper-muted hover:text-paper-text bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-paper-border dark:border-night-border hover:border-paper-terracotta text-xs font-medium text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
               title="一键复制当前筛选的所有高亮为 Markdown"
             >
               {isCopiedGlobal ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
@@ -354,7 +391,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
         </div>
 
         {/* 筛选与搜索工具条 */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 text-xs app-no-drag">
           <div className="flex flex-wrap items-center gap-2">
             {/* 搜索框 */}
             <div className="relative">
@@ -504,30 +541,58 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
                     {stat ? `${stat.bookIds.size}书·${stat.count}条` : '0条'}
                   </span>
 
-                  {/* 悬停微型管理按钮（重命名、删除） */}
+                  {/* 悬停微型管理按钮（重命名、非阻塞二次确认删除） */}
                   {(onRenameTag || onDeleteTag) && (
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity ml-0.5">
-                      {onRenameTag && (
-                        <button
-                          onClick={e => handleStartRename(t, e)}
-                          className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 ${
-                            isSelected ? 'text-white' : 'text-paper-muted hover:text-paper-text'
-                          }`}
-                          title="重命名标签"
-                        >
-                          <Edit2 className="w-2.5 h-2.5" />
-                        </button>
-                      )}
-                      {onDeleteTag && (
-                        <button
-                          onClick={e => handleDeleteTag(t, e)}
-                          className={`p-0.5 rounded hover:bg-rose-500/20 ${
-                            isSelected ? 'text-white hover:text-rose-200' : 'text-paper-muted hover:text-rose-500'
-                          }`}
-                          title="删除标签"
-                        >
-                          <Trash2 className="w-2.5 h-2.5" />
-                        </button>
+                    <div
+                      className={`flex items-center gap-0.5 transition-opacity ml-0.5 ${
+                        pendingDeleteTag === t ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                      }`}
+                    >
+                      {pendingDeleteTag === t ? (
+                        <>
+                          <button
+                            onClick={e => handleDeleteTag(t, e)}
+                            className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-medium hover:bg-rose-600"
+                            title="确认删除标签"
+                          >
+                            确认删除
+                          </button>
+                          <button
+                            onClick={e => {
+                              e.stopPropagation();
+                              setPendingDeleteTag(null);
+                            }}
+                            className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-paper-muted dark:text-night-muted"
+                            title="取消删除"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {onRenameTag && (
+                            <button
+                              onClick={e => handleStartRename(t, e)}
+                              className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 ${
+                                isSelected ? 'text-white' : 'text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text'
+                              }`}
+                              title="重命名标签"
+                            >
+                              <Edit2 className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                          {onDeleteTag && (
+                            <button
+                              onClick={e => handleDeleteTag(t, e)}
+                              className={`p-0.5 rounded hover:bg-rose-500/20 ${
+                                isSelected ? 'text-white hover:text-rose-200' : 'text-paper-muted dark:text-night-muted hover:text-rose-500'
+                              }`}
+                              title="删除标签"
+                            >
+                              <Trash2 className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   )}
@@ -642,14 +707,35 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
                         )}
 
                         {onDeleteTag && (
-                          <button
-                            onClick={() => handleDeleteTag(tag)}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-rose-400 text-paper-muted hover:text-rose-500 bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
-                            title="删除此标签"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span className="hidden sm:inline">删除</span>
-                          </button>
+                          pendingDeleteTag === tag ? (
+                            <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg border border-rose-400 bg-rose-50 dark:bg-rose-950/30 text-xs">
+                              <span className="text-rose-600 dark:text-rose-400 font-medium">删除 #{tag}？</span>
+                              <button
+                                onClick={e => handleDeleteTag(tag, e)}
+                                className="px-1.5 py-0.5 rounded bg-rose-500 text-white hover:bg-rose-600 font-medium"
+                              >
+                                确认
+                              </button>
+                              <button
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  setPendingDeleteTag(null);
+                                }}
+                                className="px-1.5 py-0.5 rounded text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text"
+                              >
+                                取消
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={e => handleDeleteTag(tag, e)}
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-rose-400 text-paper-muted dark:text-night-muted hover:text-rose-500 bg-paper-card dark:bg-night-card transition-colors shadow-2xs"
+                              title="删除此标签"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span className="hidden sm:inline">删除</span>
+                            </button>
+                          )
                         )}
 
                         <button
@@ -717,64 +803,83 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
                 );
               })}
 
-            {/* 未打标签的高亮在按标签分组模式下补充在底部，并给出清晰引导 */}
-            {activeTags.length === 0 && (
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-paper-card dark:bg-night-card border border-dashed border-paper-border dark:border-night-border flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2.5 text-paper-muted dark:text-night-muted">
-                    <Tag className="w-4 h-4 text-paper-terracotta dark:text-night-terracotta flex-shrink-0" />
-                    <span>
-                      当前暂无 <strong className="text-paper-text dark:text-night-text">#标签</strong>，给不同书的卡片点按左下角 <code className="px-1 py-0.5 rounded bg-paper-drawer dark:bg-night-drawer">+ 标签</code> 后，即可在此自动按主题聚合成组。
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('book-clusters')}
-                    className="px-3 py-1.5 rounded-lg bg-paper-drawer dark:bg-night-drawer hover:bg-paper-terracotta hover:text-white text-paper-text dark:text-night-text font-medium transition-colors flex-shrink-0"
-                  >
-                    切换为「按书籍分组」
-                  </button>
-                </div>
+            {/* 未打标签的高亮：无论是暂无标签还是已有部分标签，只要未指定单标签筛选即在底部汇总展示 */}
+            {selectedTagFilter === 'all' && (() => {
+              const untaggedAnnos = filteredAnnotations.filter(a => !a.tags || a.tags.length === 0);
+              if (untaggedAnnos.length === 0) return null;
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {filteredAnnotations.map(anno => {
-                  const b = bookMap.get(anno.assetId);
-                  return (
-                    <div key={anno.uuid}>
-                      <div className="mb-1.5 flex items-center justify-between text-xs px-1">
-                        <button
-                          onClick={() => b && onSelectBook(b)}
-                          className="flex items-center gap-1 text-paper-muted hover:text-paper-terracotta dark:hover:text-night-terracotta font-serif font-medium truncate"
-                        >
-                          <BookOpen className="w-3 h-3 text-paper-terracotta" />
-                          <span>《{b?.title || anno.bookTitle || '未知书籍'}》</span>
-                          <ArrowUpRight className="w-3 h-3 opacity-60" />
-                        </button>
+              return (
+                <section className="space-y-4">
+                  {activeTags.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-paper-card dark:bg-night-card border border-dashed border-paper-border dark:border-night-border flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2.5 text-paper-muted dark:text-night-muted">
+                        <Tag className="w-4 h-4 text-paper-terracotta dark:text-night-terracotta flex-shrink-0" />
+                        <span>
+                          当前暂无 <strong className="text-paper-text dark:text-night-text">#标签</strong>，给不同书的卡片点按左下角 <code className="px-1 py-0.5 rounded bg-paper-drawer dark:bg-night-drawer">+ 标签</code> 后，即可在此自动按主题聚合成组。
+                        </span>
                       </div>
-
-                      <HighlightCard
-                        annotation={anno}
-                        colorSemantics={colorSemantics}
-                        availableTags={availableTags}
-                        allAnnotations={annotations}
-                        fixedHeight
-                        onOpenInGraph={anno => setFocusedNodeId(`anno:${anno.uuid}`)}
-                        onManageTags={onManageTags}
-                        onOpenColorSettings={onOpenColorSettings}
-                        onUpdateChapter={onUpdateChapter}
-                        onToggleStar={onToggleStar}
-                        onUpdateCustomNote={onUpdateCustomNote}
-                        onAddTag={onAddTag}
-                        onRemoveTag={onRemoveTag}
-                        onOpenQuoteModal={onOpenQuoteModal}
-                        onRequestContext={onRequestContext}
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('book-clusters')}
+                        className="px-3 py-1.5 rounded-lg bg-paper-drawer dark:bg-night-drawer hover:bg-paper-terracotta hover:text-white text-paper-text dark:text-night-text font-medium transition-colors flex-shrink-0"
+                      >
+                        切换为「按书籍分组」
+                      </button>
                     </div>
-                  );
-                })}
-                </div>
-              </div>
-            )}
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-paper-border/60 dark:border-night-border/60">
+                      <div className="flex items-center gap-2">
+                        <Tag className="w-4 h-4 text-paper-muted dark:text-night-muted" />
+                        <h2 className="font-serif text-base font-bold text-paper-text dark:text-night-text">
+                          未打标签的高亮
+                        </h2>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-paper-drawer dark:bg-night-drawer text-paper-muted dark:text-night-muted font-medium">
+                          待归类 · {untaggedAnnos.length} 条
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {untaggedAnnos.map(anno => {
+                      const b = bookMap.get(anno.assetId);
+                      return (
+                        <div key={anno.uuid}>
+                          <div className="mb-1.5 flex items-center justify-between text-xs px-1">
+                            <button
+                              onClick={() => b && onSelectBook(b)}
+                              className="flex items-center gap-1 text-paper-muted dark:text-night-muted hover:text-paper-terracotta dark:hover:text-night-terracotta font-serif font-medium truncate"
+                            >
+                              <BookOpen className="w-3 h-3 text-paper-terracotta" />
+                              <span>《{b?.title || anno.bookTitle || '未知书籍'}》</span>
+                              <ArrowUpRight className="w-3 h-3 opacity-60" />
+                            </button>
+                          </div>
+
+                          <HighlightCard
+                            annotation={anno}
+                            colorSemantics={colorSemantics}
+                            availableTags={availableTags}
+                            allAnnotations={annotations}
+                            fixedHeight
+                            onOpenInGraph={anno => setFocusedNodeId(`anno:${anno.uuid}`)}
+                            onManageTags={onManageTags}
+                            onOpenColorSettings={onOpenColorSettings}
+                            onUpdateChapter={onUpdateChapter}
+                            onToggleStar={onToggleStar}
+                            onUpdateCustomNote={onUpdateCustomNote}
+                            onAddTag={onAddTag}
+                            onRemoveTag={onRemoveTag}
+                            onOpenQuoteModal={onOpenQuoteModal}
+                            onRequestContext={onRequestContext}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })()}
           </div>
         ) : viewMode === 'book-clusters' ? (
           /* B. 按书籍聚类展示（Book Clusters） */
@@ -931,18 +1036,32 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
 
               {focusedNodeInfo.annotations.length > 0 && (
                 <button
-                  onClick={() => handleCopyClusterMarkdown(focusedNodeInfo.type === 'tag' ? focusedNodeInfo.label.replace('#', '') : undefined)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-paper-terracotta text-paper-muted hover:text-paper-text transition-colors"
+                  onClick={() =>
+                    handleCopyClusterMarkdown(
+                      focusedNodeInfo.type === 'tag' ? focusedNodeInfo.label.replace('#', '') : undefined,
+                      focusedNodeInfo.annotations,
+                      focusedNodeInfo.label,
+                      true
+                    )
+                  }
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-paper-border dark:border-night-border hover:border-paper-terracotta text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text transition-colors"
                   title="一键复制本簇所有高亮为 Markdown"
                 >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>复制本簇</span>
+                  {isCopiedDrawer ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isCopiedDrawer ? '已复制' : '复制本簇'}</span>
                 </button>
               )}
 
               <button
-                onClick={() => setFocusedNodeId(null)}
-                className="p-1 rounded-lg text-paper-muted hover:text-paper-text dark:hover:text-night-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                onClick={() => {
+                  setFocusedNodeId(null);
+                  onClearFocusedNode?.();
+                }}
+                className="p-1 rounded-lg text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 aria-label="关闭网络抽屉"
               >
                 <X className="w-5 h-5" />

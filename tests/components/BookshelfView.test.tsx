@@ -182,7 +182,8 @@ describe('BookshelfView Component', () => {
       expect(element).toBeDefined();
 
       // Check toolbar controls
-      const [_headerDiv, toolbarDiv, gridDiv] = element.props.children;
+      const [_headerDiv, scrollDiv] = element.props.children;
+      const [toolbarDiv, gridDiv] = scrollDiv.props.children;
       const sortControlsDiv = toolbarDiv.props.children[1];
       const [_icon, _label, recentBtn, highlightsBtn, titleBtn] = sortControlsDiv.props.children;
 

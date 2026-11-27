@@ -78,6 +78,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [isColorSaved, setIsColorSaved] = useState(false);
   const [copiedGithub, setCopiedGithub] = useState(false);
+  const [pendingUnsavedAction, setPendingUnsavedAction] = useState<
+    { type: 'close' } | { type: 'tab'; tab: SettingsTabId } | null
+  >(null);
 
   const colorCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -105,8 +108,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         })
       );
       setIsColorSaved(false);
+      setPendingUnsavedAction(null);
     }
   }, [isOpen, initialTab, colorSemantics]);
+
+  const requestClose = () => {
+    if (hasUnsavedColors) {
+      setPendingUnsavedAction({ type: 'close' });
+      return;
+    }
+    onClose();
+  };
+
+  const requestTabSwitch = (nextTab: SettingsTabId) => {
+    if (nextTab === activeTab) return;
+    if (activeTab === 'highlights' && hasUnsavedColors) {
+      setPendingUnsavedAction({ type: 'tab', tab: nextTab });
+      return;
+    }
+    setPendingUnsavedAction(null);
+    setActiveTab(nextTab);
+  };
 
   // 支持按下 Escape 键关闭
   useEffect(() => {
@@ -114,12 +136,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        if (hasUnsavedColors) {
+          setPendingUnsavedAction({ type: 'close' });
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, hasUnsavedColors]);
 
   if (!isOpen) return null;
 
@@ -163,6 +189,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await onSaveColorSemantics(sanitized);
     setIsColorSaved(true);
     setTimeout(() => setIsColorSaved(false), 1800);
+    return sanitized;
+  };
+
+  const handleSaveAndProceed = async () => {
+    const action = pendingUnsavedAction;
+    await handleSaveColors();
+    setPendingUnsavedAction(null);
+    if (action?.type === 'close') {
+      onClose();
+    } else if (action?.type === 'tab') {
+      setActiveTab(action.tab);
+    }
+  };
+
+  const handleDiscardAndProceed = () => {
+    const action = pendingUnsavedAction;
+    setColorDraft(
+      DEFAULT_COLOR_SEMANTICS.map(def => {
+        const existing = colorSemantics.find(c => c.colorKey === def.colorKey);
+        return existing ? { ...existing } : { ...def };
+      })
+    );
+    setPendingUnsavedAction(null);
+    if (action?.type === 'close') {
+      onClose();
+    } else if (action?.type === 'tab') {
+      setActiveTab(action.tab);
+    }
   };
 
   const handleOpenGithub = () => {
@@ -182,7 +236,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       data-testid="settings-modal"
       className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4 app-no-drag"
       onClick={e => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div
@@ -199,7 +253,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('general')}
+              onClick={() => requestTabSwitch('general')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === 'general'
                   ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta shadow-2xs'
@@ -212,7 +266,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('highlights')}
+              onClick={() => requestTabSwitch('highlights')}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === 'highlights'
                   ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta shadow-2xs'
@@ -230,7 +284,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('storage')}
+              onClick={() => requestTabSwitch('storage')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === 'storage'
                   ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta shadow-2xs'
@@ -243,7 +297,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('export')}
+              onClick={() => requestTabSwitch('export')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === 'export'
                   ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta shadow-2xs'
@@ -256,7 +310,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('about')}
+              onClick={() => requestTabSwitch('about')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === 'about'
                   ? 'bg-white dark:bg-night-card text-paper-terracotta dark:text-night-terracotta shadow-2xs'
@@ -286,7 +340,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="p-2 -mr-1.5 rounded-lg text-paper-muted dark:text-night-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-paper-text dark:hover:text-night-text transition-colors cursor-pointer app-no-drag"
               aria-label="关闭设置面板"
               title="关闭 (Esc)"
@@ -294,6 +348,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          {pendingUnsavedAction && (
+            <div className="px-6 py-2.5 bg-amber-500/10 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-amber-800 dark:text-amber-200 font-medium">
+                「高亮色彩语义」有尚未保存的修改，是否保存？
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveAndProceed}
+                  className="px-2.5 py-1 rounded bg-paper-terracotta text-white font-medium hover:opacity-90"
+                >
+                  保存并继续
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscardAndProceed}
+                  className="px-2.5 py-1 rounded border border-paper-border dark:border-night-border bg-paper-card dark:bg-night-card text-paper-muted dark:text-night-muted hover:text-rose-500"
+                >
+                  放弃更改
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingUnsavedAction(null)}
+                  className="px-2 py-1 text-paper-muted dark:text-night-muted hover:text-paper-text dark:hover:text-night-text"
+                >
+                  留下
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* 内容区 */}
           <div className="flex-1 overflow-y-auto p-6 space-y-6">

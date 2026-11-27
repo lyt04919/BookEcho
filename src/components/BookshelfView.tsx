@@ -122,7 +122,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 e.stopPropagation();
                 handleHideSingleBook(book.assetId);
               }}
-              className="absolute top-2 left-2 p-1.5 rounded-full bg-black/45 text-white/85 backdrop-blur-sm opacity-0 group-hover:opacity-100 hover:bg-black/75 hover:text-white transition-all"
+              className="absolute top-2 left-2 p-1.5 rounded-full bg-black/45 text-white/85 backdrop-blur-sm opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-black/75 hover:text-white transition-all"
               title="从书架中隐藏（可在“管理书架”随时找回）"
               aria-label={`从书架隐藏 ${book.title}`}
             >
@@ -141,7 +141,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               className={`absolute top-2 right-2 p-1.5 rounded-full backdrop-blur-sm transition-all ${
                 isPinned
                   ? 'bg-paper-terracotta dark:bg-night-terracotta text-white shadow-sm opacity-100'
-                  : 'bg-black/45 text-white/85 opacity-0 group-hover:opacity-100 hover:bg-paper-terracotta hover:text-white'
+                  : 'bg-black/45 text-white/85 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-paper-terracotta hover:text-white'
               }`}
               title={isPinned ? '从重点书单移出' : '加入重点书单'}
               aria-label={isPinned ? `从重点书单移出 ${book.title}` : `将 ${book.title} 加入重点书单`}
@@ -197,9 +197,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-8 bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
-      {/* 顶部标题与统计横幅 */}
-      <div className="pb-5 border-b border-paper-border dark:border-night-border mb-5 app-drag">
+    <div className="flex-1 flex flex-col overflow-hidden bg-paper-bg dark:bg-night-bg text-paper-text dark:text-night-text">
+      {/* 顶部标题与统计横幅（固定非滚动，全区域支持窗口拖拽） */}
+      <div className="flex-shrink-0 px-8 pt-8 pb-5 border-b border-paper-border dark:border-night-border app-drag">
         <h2 className="text-3xl font-serif font-bold text-paper-text dark:text-night-text whitespace-nowrap">
           我的书库
         </h2>
@@ -210,7 +210,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         </p>
       </div>
 
-      {/* 书架筛选、管理与排序工具栏（置于分割线下方） */}
+      <div className="flex-1 overflow-y-auto px-8 pt-5 pb-8">
+        {/* 书架筛选、管理与排序工具栏（置于分割线下方） */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-7">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           {/* 书架范围快捷筛选胶囊 */}
@@ -353,6 +354,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           {sortedBooks.map(renderBookCard)}
         </div>
       )}
+      </div>
 
       {/* 书架展示管理弹窗 */}
       {isVisibilityModalOpen && onUpdateHiddenBooks && (

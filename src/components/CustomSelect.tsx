@@ -80,7 +80,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   });
 
   return (
-    <div ref={containerRef} className="relative inline-block text-xs">
+    <div ref={containerRef} className="relative inline-block text-xs app-no-drag">
       {/* 触发按钮 */}
       <button
         type="button"
@@ -118,7 +118,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       {/* 下拉面板 */}
       {isOpen && (
         <div
-          className={`absolute left-0 top-full mt-1.5 z-50 rounded-xl bg-paper-card/95 dark:bg-night-card/95 border border-paper-border dark:border-night-border shadow-xl backdrop-blur-md p-1.5 animate-in fade-in zoom-in-95 duration-100 ${dropdownWidthClass}`}
+          className={`app-no-drag absolute left-0 top-full mt-1.5 z-50 rounded-xl bg-paper-card/95 dark:bg-night-card/95 border border-paper-border dark:border-night-border shadow-xl backdrop-blur-md p-1.5 animate-in fade-in zoom-in-95 duration-100 ${dropdownWidthClass}`}
         >
           {/* 搜索框（当选项大于 6 个或明确启用时展示） */}
           {searchable && options.length > 6 && (

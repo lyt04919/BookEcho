@@ -1,5 +1,7 @@
+/** Apple Books 支持的高亮颜色与下划线类型枚举 */
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple' | 'underline';
 
+/** 书架单本图书的数据模型 */
 export interface BookItem {
   assetId: string;
   title: string;
@@ -12,6 +14,7 @@ export interface BookItem {
   highlightsCount: number;
 }
 
+/** 单条高亮与笔记的完整数据结构（融合 Apple Books 原生数据与用户扩展库元数据） */
 export interface AnnotationItem {
   uuid: string;
   assetId: string;
@@ -27,13 +30,11 @@ export interface AnnotationItem {
   // 来自用户扩展库的数据
   customNote?: string;
   isStarred?: boolean;
-  reviewStatus?: 'active' | 'mastered' | 'archived';
-  reviewCount?: number;
-  lastReviewedAtMs?: number | null;
   tags?: string[];
   bookTitle?: string;
 }
 
+/** 高亮所在 EPUB 原文段落上下文的抽取结果 */
 export interface HighlightContextResult {
   available: boolean;
   reason?: 'DRM_PROTECTED' | 'FILE_NOT_DOWNLOADED' | 'NOT_FOUND';
@@ -44,31 +45,27 @@ export interface HighlightContextResult {
   afterParagraphs: string[];
 }
 
+/** 高亮颜色的自定义语义标签与十六进制色值配置 */
 export interface ColorSemanticConfig {
   colorKey: HighlightColor;
   label: string;
   hexColor: string;
 }
 
-export interface DailyReviewStats {
-  totalActive: number;
-  reviewedToday: number;
-  streakDays: number;
-}
-
-export type ReviewStats = DailyReviewStats;
-
+/** 书籍章节目录项及其包含的笔记数 */
 export interface ChapterItem {
   title: string;
   notesCount: number;
 }
 
+/** 章节正文段落提取结果 */
 export interface ChapterContentResult {
   available: boolean;
   chapterTitle: string;
   paragraphs: string[];
 }
 
+/** 单日阅读时长与目标达成记录 */
 export interface DailyReadingStat {
   date: string; // 'YYYY-MM-DD'
   readingTimeSec: number;
@@ -76,6 +73,7 @@ export interface DailyReadingStat {
   goalMet: boolean;
 }
 
+/** Apple Books 阅读时间线、连续阅读天数与年度目标聚合数据 */
 export interface AppleBooksReadingStats {
   available: boolean;
   todayReadingSec: number;
@@ -88,6 +86,7 @@ export interface AppleBooksReadingStats {
   dailyHistory: DailyReadingStat[];
 }
 
+/** 渲染进程通过 `window.bookEchoAPI` 调用的主进程 IPC 契约接口 */
 export interface BookEchoAPI {
   // 书架与高亮读取
   getBooks: () => Promise<BookItem[]>;
@@ -106,9 +105,7 @@ export interface BookEchoAPI {
   renameGlobalTag: (oldTag: string, newTag: string) => Promise<void>;
   deleteGlobalTag: (tag: string) => Promise<void>;
 
-  // 每日回顾与阅读统计
-  getDailyReviewQueue: (limit?: number) => Promise<AnnotationItem[]>;
-  submitReviewResult: (uuid: string, result: 'remembered' | 'mastered' | 'reset') => Promise<void>;
+  // 阅读统计
   getReadingStats: () => Promise<AppleBooksReadingStats>;
 
   // 色彩配置与系统

@@ -25,7 +25,7 @@ describe('Full End-to-End System Pipeline', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('should run through extraction, context expansion, tagging, review, and markdown export seamlessly', () => {
+  it('should run through extraction, context expansion, tagging, and markdown export seamlessly', () => {
     // 1. 初始化模拟 Apple Books 数据库与 EPUB 文件
     const mockDb = createMockAppleBooksDatabases(tempDir);
     const mockEpub = createMockEpubDirectory(tempDir);
@@ -84,11 +84,7 @@ describe('Full End-to-End System Pipeline', () => {
     expect(tags).toContain('行为经济学');
     expect(tags).toContain('思维陷阱');
 
-    // 6. 每日回顾评分验证
-    const reviewQueue = vault.getReviewCandidates([firstAnno.uuid, annos[1].uuid]);
-    expect(reviewQueue[0].uuid).toBe(firstAnno.uuid); // 标星者优先
-
-    // 7. 无损导出 Obsidian Markdown 验证
+    // 6. 无损导出 Obsidian Markdown 验证
     const exportItem = {
       ...firstAnno,
       chapterTitle: resolved.chapterTitle,

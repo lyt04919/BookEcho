@@ -226,4 +226,37 @@ describe('MarkdownExporter', () => {
     expect(obsMd).toContain('> [!quote] 🟡 核心论点');
     expect(obsMd).toContain('> [!quote] 🔵 概念与背景');
   });
+
+  it('should respect custom colorSemantics and escape backslashes in YAML frontmatter', () => {
+    const customSemantics = [
+      { id: 1, colorKey: 'yellow' as const, label: '关键结论', hexColor: '#F6E05E', sortOrder: 1 }
+    ];
+    const specialBook = {
+      ...mockBook,
+      title: 'C:\\Path\\To\\"Book"',
+      author: 'A\\B'
+    };
+    const obsMd = MarkdownExporter.formatObsidianMarkdown(specialBook, [
+      {
+        uuid: 'u-custom',
+        assetId: 'book-1',
+        selectedText: '自定义颜色测试',
+        note: null,
+        representativeText: null,
+        colorKey: 'yellow',
+        locationCfi: null,
+        chapterTitle: '第一章',
+        creationDateMs: 1678307200000,
+        modificationDateMs: 1678307200000,
+        sortIndex: 1,
+        customNote: '',
+        isStarred: false,
+        tags: []
+      }
+    ], customSemantics);
+
+    expect(obsMd).toContain('title: "C:\\\\Path\\\\To\\\\\\"Book\\""');
+    expect(obsMd).toContain('author: "A\\\\B"');
+    expect(obsMd).toContain('> [!quote] 🟡 关键结论');
+  });
 });

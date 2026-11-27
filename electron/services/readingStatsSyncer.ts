@@ -299,6 +299,11 @@ export interface ReadingStatsSyncerOptions {
   groupContainerDir?: string;
 }
 
+/**
+ * Apple Books 阅读统计与连续阅读天数同步器。
+ * 融合 `CRDTModelSync-ReadingHistoryModel` 全量历史记录与 `BooksMessages.sqlite` 实时阅读目标，
+ * 自动降级处理缺失或加密字段。
+ */
 export class ReadingStatsSyncer {
   private cacheDir: string;
   private groupContainerDir: string;
@@ -370,6 +375,11 @@ export class ReadingStatsSyncer {
     return path.join(dir, exact);
   }
 
+  /**
+   * 提取并聚合 Apple Books 的每日阅读时长、连续阅读天数及年度阅读目标进度。
+   * @param now 可选基准时间（主要用于单元测试注入固定日期）
+   * @returns 聚合后的阅读统计数据；若本地无任何阅读记录则返回 `available: false`
+   */
   public extractReadingStats(now: Date = new Date()): AppleBooksReadingStats {
     const empty: AppleBooksReadingStats = {
       available: false,

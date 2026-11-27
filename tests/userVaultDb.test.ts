@@ -87,50 +87,6 @@ describe('UserVaultDb & Secondary Annotations', () => {
     expect(vault.getTagsForAnnotation('anno-tag')).toEqual(['读书笔记']);
   });
 
-  it('should calculate daily review queue with spaced repetition scoring', () => {
-    // 注入两条笔记状态
-    vault.updateAnnotationMeta('anno-1', { isStarred: true });
-    vault.recordReviewResult('anno-1', 'remembered');
-    vault.recordReviewResult('anno-2', 'remembered');
-
-    const queue = vault.getReviewCandidates(['anno-1', 'anno-2']);
-    expect(queue.length).toBe(2);
-    // anno-1 被标星，权重更高
-    expect(queue[0].uuid).toBe('anno-1');
-  });
-
-  it('should prioritize starred annotations when neither has been reviewed', () => {
-    vault.updateAnnotationMeta('anno-starred', { isStarred: true });
-    vault.updateAnnotationMeta('anno-unstarred', { isStarred: false });
-
-    const queue = vault.getReviewCandidates(['anno-starred', 'anno-unstarred']);
-    expect(queue.length).toBe(2);
-    expect(queue[0].uuid).toBe('anno-starred');
-  });
-
-  it('should lower score for mastered and archived annotations in review candidates', () => {
-    vault.recordReviewResult('anno-mastered', 'mastered');
-    vault.updateAnnotationMeta('anno-archived', { reviewStatus: 'archived' });
-    vault.updateAnnotationMeta('anno-normal', {});
-
-    const candidates = vault.getReviewCandidates(['anno-mastered', 'anno-archived', 'anno-normal']);
-    expect(candidates[0].uuid).toBe('anno-normal');
-    const mastered = candidates.find(c => c.uuid === 'anno-mastered');
-    expect(mastered?.score).toBe(-9999);
-    const archived = candidates.find(c => c.uuid === 'anno-archived');
-    expect(archived?.score).toBe(-9999);
-  });
-
-  it('should handle large batches of UUIDs exceeding 500 items correctly', () => {
-    const largeUuids = Array.from({ length: 1050 }, (_, i) => `large-uuid-${i}`);
-    vault.updateAnnotationMeta('large-uuid-499', { isStarred: true });
-    vault.updateAnnotationMeta('large-uuid-501', { isStarred: true });
-
-    const candidates = vault.getReviewCandidates(largeUuids);
-    expect(candidates.length).toBe(1050);
-    expect(candidates[0].score).toBeGreaterThan(candidates[candidates.length - 1].score);
-  });
-
   it('should manage app settings', () => {
     expect(vault.getSetting('theme')).toBeNull();
     vault.setSetting('theme', 'dark');

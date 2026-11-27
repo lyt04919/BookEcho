@@ -20,9 +20,6 @@ const api: BookEchoAPI = {
   renameGlobalTag: (oldTag: string, newTag: string) => ipcRenderer.invoke('tag:renameGlobal', oldTag, newTag),
   deleteGlobalTag: (tag: string) => ipcRenderer.invoke('tag:deleteGlobal', tag),
 
-  getDailyReviewQueue: (limit?: number) => ipcRenderer.invoke('review:getQueue', limit),
-  submitReviewResult: (uuid: string, result: 'remembered' | 'mastered' | 'reset') =>
-    ipcRenderer.invoke('review:submit', uuid, result),
   getReadingStats: () => ipcRenderer.invoke('readingStats:get'),
 
   getColorSemantics: () => ipcRenderer.invoke('semantics:get'),
