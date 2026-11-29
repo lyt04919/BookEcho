@@ -6,15 +6,41 @@ private enum SearchSortMode: String, CaseIterable {
     case book = "按书籍聚合"
 }
 
-/// 1:1 还原 Electron 版 `GlobalSearchView.tsx`
+private enum SearchScope: String, CaseIterable, Identifiable {
+    case all = "全部"
+    case starred = "星标金句"
+    case notes = "有批注"
+    case curated = "批注与星标"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .starred: return "star.fill"
+        case .notes: return "text.bubble"
+        case .curated: return "sparkles"
+        }
+    }
+
+    func tintColor(scheme: ColorScheme) -> Color {
+        switch self {
+        case .all: return BookEchoTheme.accent(scheme)
+        case .starred: return .orange
+        case .notes: return .blue
+        case .curated: return .purple
+        }
+    }
+}
+
+/// 合并「批注与星标精选」与「全局探索与检索」的一站式精选与检索页
 struct GlobalSearchView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.colorScheme) private var scheme
 
     @State private var selectedBookId: String = "all"
     @State private var selectedColor: HighlightColor?
-    @State private var onlyNotes = false
-    @State private var onlyStarred = false
+    @State private var scope: SearchScope = .all
     @State private var sortMode: SearchSortMode = .recent
     @State private var visibleCount = 30
 
@@ -30,13 +56,50 @@ struct GlobalSearchView: View {
         return map
     }
 
-    private var hasActiveFilter: Bool {
+    private var starredCount: Int {
+        appState.activeAnnotations.filter(\.isStarred).count
+    }
+
+    private var notesCount: Int {
+        appState.activeAnnotations.filter {
+            !($0.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.customNote.isEmpty
+        }.count
+    }
+
+    private var curatedCount: Int {
+        appState.activeAnnotations.filter {
+            $0.isStarred || !($0.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.customNote.isEmpty
+        }.count
+    }
+
+    private func scopeCount(_ target: SearchScope) -> Int {
+        switch target {
+        case .all: return appState.activeAnnotations.count
+        case .starred: return starredCount
+        case .notes: return notesCount
+        case .curated: return curatedCount
+        }
+    }
+
+    private var hasExtraFilter: Bool {
         !appState.searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || selectedBookId != "all"
             || selectedColor != nil
             || appState.selectedTag != nil
-            || onlyNotes
-            || onlyStarred
+    }
+
+    private var hasActiveFilter: Bool {
+        hasExtraFilter || scope != .all
+    }
+
+    private var exportCollectionTitle: String {
+        if hasExtraFilter { return "精选与检索结果" }
+        switch scope {
+        case .all: return "全书库高亮与思考"
+        case .starred: return "全书库星标金句"
+        case .notes: return "全书库批注与思考"
+        case .curated: return "全书库精选批注与星标"
+        }
     }
 
     private var filteredResults: [AnnotationItem] {
@@ -45,8 +108,15 @@ struct GlobalSearchView: View {
             if selectedBookId != "all" && item.assetId != selectedBookId { return false }
             if let selectedColor, item.colorKey != selectedColor { return false }
             if let tag = appState.selectedTag, !item.tags.contains(tag) { return false }
-            if onlyStarred && !item.isStarred { return false }
-            if onlyNotes && (item.note ?? "").isEmpty && item.customNote.isEmpty { return false }
+
+            let hasNote = !(item.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !item.customNote.isEmpty
+            switch scope {
+            case .all: break
+            case .starred: if !item.isStarred { return false }
+            case .notes: if !hasNote { return false }
+            case .curated: if !item.isStarred && !hasNote { return false }
+            }
+
             if !kw.isEmpty {
                 return item.selectedText.lowercased().contains(kw)
                     || (item.note ?? "").lowercased().contains(kw)
@@ -69,7 +139,7 @@ struct GlobalSearchView: View {
     }
 
     private var filterSignature: String {
-        "\(appState.searchKeyword)|\(selectedBookId)|\(selectedColor?.rawValue ?? "")|\(appState.selectedTag ?? "")|\(onlyNotes)|\(onlyStarred)|\(sortMode.rawValue)"
+        "\(appState.searchKeyword)|\(selectedBookId)|\(selectedColor?.rawValue ?? "")|\(appState.selectedTag ?? "")|\(scope.rawValue)|\(sortMode.rawValue)"
     }
 
     private var bookSelectOptions: [BookEchoSelectOption] {
@@ -91,36 +161,91 @@ struct GlobalSearchView: View {
         let matchedBooksCount = Set(filteredResults.map(\.assetId)).count
 
         VStack(spacing: 0) {
-            // 顶部标题栏
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 24))
-                        .foregroundStyle(BookEchoTheme.accent(scheme))
-                    Text("全局探索与检索")
-                        .font(BookEchoTheme.quoteFont(size: 30))
-                        .fontWeight(.bold)
-                        .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+            // 顶部标题栏 + 一键导出当前视图
+            BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 10, expandTrailingWhenStacked: false) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 24))
+                            .foregroundStyle(BookEchoTheme.accent(scheme))
+                        Text("精选与检索")
+                            .font(BookEchoTheme.quoteFont(size: 30))
+                            .fontWeight(.bold)
+                            .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+                    }
+                    HStack(spacing: 4) {
+                        Text("一站式回顾星标金句、个人批注与跨书检索，支持多维交叉过滤（快捷键")
+                        Text("⌘K")
+                            .font(.system(size: 11, design: .monospaced))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 4))
+                        Text("）")
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(BookEchoTheme.textMuted(scheme))
                 }
-                HStack(spacing: 4) {
-                    Text("跨书检索高亮原句、批注思考、书名章节与标签，支持多维交叉过滤（快捷键")
-                    Text("⌘K")
-                        .font(.system(size: 11, design: .monospaced))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 4))
-                    Text("）")
+
+                if !filteredResults.isEmpty {
+                    BookEchoButton(
+                        title: "导出笔记",
+                        systemImage: "square.and.arrow.down",
+                        variant: .primary,
+                        horizontalPadding: 12,
+                        verticalPadding: 7,
+                        cornerRadius: 8,
+                        fontSize: 12
+                    ) {
+                        appState.exportingTarget = .collection(
+                            title: exportCollectionTitle,
+                            annotations: filteredResults
+                        )
+                    }
                 }
-                .font(.system(size: 12))
-                .foregroundStyle(BookEchoTheme.textMuted(scheme))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 32)
             .padding(.top, 32)
             .padding(.bottom, 16)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 18) {
+                    // 0. 快捷精选分段切换
+                    BookEchoFlowLayout(spacing: 8, lineSpacing: 8) {
+                        ForEach(SearchScope.allCases) { item in
+                            let isSel = scope == item
+                            let tint = item.tintColor(scheme: scheme)
+                            Button {
+                                scope = item
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: item.systemImage)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(isSel ? .white : tint)
+                                    Text(item.rawValue)
+                                        .lineLimit(1)
+                                    Text("(\(scopeCount(item)))")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .opacity(isSel ? 0.9 : 0.7)
+                                        .lineLimit(1)
+                                }
+                                .font(.system(size: 12, weight: isSel ? .semibold : .medium))
+                                .foregroundStyle(isSel ? .white : BookEchoTheme.textPrimary(scheme))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .fixedSize(horizontal: true, vertical: true)
+                                .background(
+                                    isSel ? tint : BookEchoTheme.cardBg(scheme),
+                                    in: RoundedRectangle(cornerRadius: 10)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(isSel ? tint : BookEchoTheme.border(scheme), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
                     // 1. 大尺寸智能搜索框
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
@@ -144,83 +269,60 @@ struct GlobalSearchView: View {
                     .background(BookEchoTheme.cardBg(scheme), in: RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
 
-                    // 2. 3 行多维交叉筛选面板
+                    // 2. 多维交叉筛选面板
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 11.5))
-                                Text("筛选：")
-                                    .font(.system(size: 12, weight: .medium))
-                            }
-                            .foregroundStyle(BookEchoTheme.textMuted(scheme))
-
-                            BookEchoSelect(
-                                selection: $selectedBookId,
-                                options: bookSelectOptions,
-                                systemImage: "book",
-                                searchPlaceholder: "搜索书名...",
-                                dropdownWidth: 288
-                            )
-
-                            Button {
-                                onlyNotes.toggle()
-                            } label: {
+                        BookEchoAdaptiveRowLayout(horizontalSpacing: 10, verticalSpacing: 8, expandTrailingWhenStacked: false) {
+                            BookEchoFlowLayout(spacing: 8, lineSpacing: 8) {
                                 HStack(spacing: 4) {
-                                    Image(systemName: "text.bubble")
-                                        .font(.system(size: 11))
-                                    Text("有批注/思考")
+                                    Image(systemName: "slider.horizontal.3")
+                                        .font(.system(size: 11.5))
+                                    Text("筛选：")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .lineLimit(1)
                                 }
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(onlyNotes ? .white : BookEchoTheme.textMuted(scheme))
-                                .padding(.horizontal, 10)
+                                .foregroundStyle(BookEchoTheme.textMuted(scheme))
                                 .padding(.vertical, 5)
-                                .background(onlyNotes ? Color.blue : BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 7))
+                                .fixedSize(horizontal: true, vertical: true)
+
+                                BookEchoSelect(
+                                    selection: $selectedBookId,
+                                    options: bookSelectOptions,
+                                    systemImage: "book",
+                                    searchPlaceholder: "搜索书名...",
+                                    dropdownWidth: 288
+                                )
                             }
-                            .buttonStyle(.plain)
 
-                            Button {
-                                onlyStarred.toggle()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "star.fill")
-                                        .font(.system(size: 11))
-                                    Text("星标金句")
-                                }
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(onlyStarred ? .white : BookEchoTheme.textMuted(scheme))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(onlyStarred ? Color.orange : BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 7))
-                            }
-                            .buttonStyle(.plain)
-
-                            Spacer()
-
-                            HStack(spacing: 2) {
-                                ForEach(SearchSortMode.allCases, id: \.self) { mode in
-                                    let isSel = sortMode == mode
-                                    Button(mode.rawValue) {
-                                        sortMode = mode
+                            HStack(spacing: 8) {
+                                HStack(spacing: 2) {
+                                    ForEach(SearchSortMode.allCases, id: \.self) { mode in
+                                        let isSel = sortMode == mode
+                                        Button(mode.rawValue) {
+                                            sortMode = mode
+                                        }
+                                        .font(.system(size: 11, weight: isSel ? .medium : .regular))
+                                        .lineLimit(1)
+                                        .foregroundStyle(isSel ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .fixedSize(horizontal: true, vertical: true)
+                                        .background(isSel ? BookEchoTheme.cardBg(scheme) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                                        .buttonStyle(.plain)
                                     }
-                                    .font(.system(size: 11, weight: isSel ? .medium : .regular))
-                                    .foregroundStyle(isSel ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(isSel ? BookEchoTheme.cardBg(scheme) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                                }
+                                .padding(3)
+                                .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 7))
+
+                                if hasActiveFilter {
+                                    Button("重置全部") {
+                                        resetAll()
+                                    }
+                                    .font(.system(size: 11.5))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: true)
+                                    .foregroundStyle(.red)
                                     .buttonStyle(.plain)
                                 }
-                            }
-                            .padding(3)
-                            .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 7))
-
-                            if hasActiveFilter {
-                                Button("重置全部") {
-                                    resetAll()
-                                }
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.red)
-                                .buttonStyle(.plain)
                             }
                         }
 
@@ -322,9 +424,9 @@ struct GlobalSearchView: View {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 36))
                                 .foregroundStyle(BookEchoTheme.textMuted(scheme).opacity(0.4))
-                            Text("未找到匹配的高亮或批注")
+                            Text(emptyStateTitle)
                                 .font(BookEchoTheme.quoteFont(size: 16))
-                            Text("尝试更换搜索词，或点击下方按钮重置筛选条件")
+                            Text(emptyStateSubtitle)
                                 .font(.system(size: 12))
                                 .foregroundStyle(BookEchoTheme.textMuted(scheme))
                             if hasActiveFilter {
@@ -418,105 +520,35 @@ struct GlobalSearchView: View {
         }
     }
 
+    private var emptyStateTitle: String {
+        if !hasExtraFilter {
+            switch scope {
+            case .starred: return "暂无星标金句"
+            case .notes: return "暂无批注与思考"
+            case .curated: return "暂无批注与星标"
+            case .all: break
+            }
+        }
+        return "未找到匹配的高亮或批注"
+    }
+
+    private var emptyStateSubtitle: String {
+        if !hasExtraFilter {
+            switch scope {
+            case .starred: return "在任意书籍高亮卡片右上角点击 ⭐ 即可收藏至此"
+            case .notes: return "在书籍高亮下方补充个人想法或批注后，将自动汇集至此"
+            case .curated: return "标记 ⭐ 星标或补充批注的高亮，将自动汇集至此"
+            case .all: break
+            }
+        }
+        return "尝试更换搜索词，或点击下方按钮重置筛选条件"
+    }
+
     private func resetAll() {
         appState.searchKeyword = ""
         selectedBookId = "all"
         selectedColor = nil
         appState.selectedTag = nil
-        onlyNotes = false
-        onlyStarred = false
-    }
-}
-
-/// 1:1 还原 Electron 版「批注与星标精选」独立汇聚馆
-struct StarredNotesView: View {
-    @Environment(AppState.self) private var appState
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "quote.bubble")
-                            .font(.system(size: 24))
-                            .foregroundStyle(BookEchoTheme.accent(scheme))
-                        Text("批注与星标精选")
-                            .font(BookEchoTheme.quoteFont(size: 30))
-                            .fontWeight(.bold)
-                            .foregroundStyle(BookEchoTheme.textPrimary(scheme))
-                    }
-                    Text("共收录全书库 \(appState.activeStarredAnnotations.count) 条深度思考想法与星标金句")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(BookEchoTheme.textMuted(scheme))
-                }
-                Spacer()
-                if !appState.activeStarredAnnotations.isEmpty {
-                    Button {
-                        appState.exportingTarget = .starredCollection
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "square.and.arrow.down")
-                                .font(.system(size: 12))
-                            Text("导出笔记")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(BookEchoTheme.accent(scheme), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 32)
-            .padding(.top, 32)
-            .padding(.bottom, 20)
-
-            Rectangle().fill(BookEchoTheme.border(scheme)).frame(height: 1)
-
-            if appState.activeStarredAnnotations.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 38))
-                        .foregroundStyle(BookEchoTheme.textMuted(scheme).opacity(0.4))
-                    Text("暂无批注与星标")
-                        .font(BookEchoTheme.quoteFont(size: 16))
-                        .fontWeight(.medium)
-                    Text("在书籍高亮上标记 ⭐ 星标或补充二次想法，将自动汇集在此")
-                        .font(.system(size: 12))
-                        .foregroundStyle(BookEchoTheme.textMuted(scheme))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(appState.activeStarredAnnotations) { item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Button {
-                                    appState.jumpToBook(assetId: item.assetId)
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "book")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(BookEchoTheme.accent(scheme))
-                                        Text("《\(item.bookTitle ?? "未知书籍")》 · \(item.chapterTitle)")
-                                            .font(BookEchoTheme.quoteFont(size: 12))
-                                            .fontWeight(.medium)
-                                            .foregroundStyle(BookEchoTheme.textMuted(scheme))
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.horizontal, 4)
-
-                                HighlightCardView(annotation: item, showBookHeader: false)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(32)
-                }
-            }
-        }
+        scope = .all
     }
 }

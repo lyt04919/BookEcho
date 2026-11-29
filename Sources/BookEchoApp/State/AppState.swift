@@ -5,7 +5,6 @@ import BookEchoCore
 /// 侧边栏主导航页签（1:1 对齐 Electron 版 5 大入口）
 enum NavTab: String, CaseIterable, Identifiable {
     case books
-    case starredNotes = "starred_notes"
     case search
     case graph
     case insights
@@ -37,19 +36,19 @@ enum SettingsTabId: String, CaseIterable, Identifiable {
 /// Markdown 导出目标
 enum ExportTarget: Identifiable {
     case book(BookItem)
-    case starredCollection
+    case collection(title: String, annotations: [AnnotationItem])
 
     var id: String {
         switch self {
         case let .book(b): return "book:\(b.assetId)"
-        case .starredCollection: return "starred_collection"
+        case let .collection(title, annotations): return "collection:\(title):\(annotations.count)"
         }
     }
 
     var displayTitle: String {
         switch self {
         case let .book(b): return b.title
-        case .starredCollection: return "全书库精选批注与星标"
+        case let .collection(title, _): return title
         }
     }
 }
@@ -66,6 +65,7 @@ final class AppState {
     var searchKeyword: String = ""
     var activeChapter: String?
     var onlyChaptersWithNotes: Bool = false
+    var isSidebarCollapsed: Bool = false
     var showSettingsSheet: Bool = false
     var settingsInitialTab: SettingsTabId = .general
     var exportingTarget: ExportTarget?
@@ -717,14 +717,15 @@ final class AppState {
         presentSavePanel(defaultFileName: "\(safeTitle)_笔记.md", content: content)
     }
 
-    func exportStarredCollection(format: ExportFormat) {
+    func exportCollectionMarkdown(title: String, annotations: [AnnotationItem], format: ExportFormat) {
         let content = MarkdownExporter.formatCollectionMarkdown(
-            collectionTitle: "全书库精选批注与星标",
-            annotations: activeStarredAnnotations,
+            collectionTitle: title,
+            annotations: annotations,
             format: format,
             colorSemantics: colorSemantics
         )
-        presentSavePanel(defaultFileName: "全书库精选批注与星标_笔记.md", content: content)
+        let safeTitle = title.replacingOccurrences(of: "[/\\\\?%*:|\"<>]", with: "_", options: .regularExpression)
+        presentSavePanel(defaultFileName: "\(safeTitle)_笔记.md", content: content)
     }
 
     private func presentSavePanel(defaultFileName: String, content: String) {

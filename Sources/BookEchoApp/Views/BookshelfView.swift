@@ -107,7 +107,7 @@ struct BookshelfView: View {
                         emptyStateView
                     } else {
                         LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 180, maximum: 220), spacing: 24, alignment: .top)],
+                            columns: [GridItem(.adaptive(minimum: 180), spacing: 24, alignment: .top)],
                             alignment: .leading,
                             spacing: 24
                         ) {
@@ -141,66 +141,68 @@ struct BookshelfView: View {
     }
 
     private var toolbarBar: some View {
-        HStack(spacing: 12) {
-            // 左侧筛选胶囊组
-            HStack(spacing: 2) {
-                filterPill(
-                    title: "全部藏书 (\(visibleShelfBooks.count))",
-                    icon: "books.vertical",
-                    iconColor: nil,
-                    isSelected: filterMode == .all
-                ) {
-                    filterMode = .all
-                }
-
-                filterPill(
-                    title: "有笔记的书 (\(booksWithNotes.count))",
-                    icon: "highlighter",
-                    iconColor: .orange,
-                    isSelected: filterMode == .hasNotes
-                ) {
-                    filterMode = .hasNotes
-                }
-
-                filterPill(
-                    title: "重点书单 (\(pinnedBooks.count))",
-                    icon: "bookmark",
-                    iconColor: BookEchoTheme.accent(scheme),
-                    isSelected: filterMode == .pinned
-                ) {
-                    filterMode = .pinned
-                }
-            }
-            .padding(3)
-            .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(BookEchoTheme.border(scheme).opacity(0.7), lineWidth: 1))
-
-            if !appState.activeBooks.isEmpty {
-                Button {
-                    showVisibilityModal = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 12))
-                        Text(hiddenCount > 0 ? "管理书架 (已隐藏 \(hiddenCount) 本)" : "管理书架")
-                            .font(.system(size: 12, weight: hiddenCount > 0 ? .medium : .regular))
+        BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 10, expandTrailingWhenStacked: false) {
+            BookEchoFlowLayout(spacing: 8, lineSpacing: 8) {
+                // 左侧筛选胶囊组
+                HStack(spacing: 2) {
+                    filterPill(
+                        title: "全部藏书 (\(visibleShelfBooks.count))",
+                        icon: "books.vertical",
+                        iconColor: nil,
+                        isSelected: filterMode == .all
+                    ) {
+                        filterMode = .all
                     }
-                    .foregroundStyle(hiddenCount > 0 ? BookEchoTheme.accent(scheme) : BookEchoTheme.textMuted(scheme))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        hiddenCount > 0 ? BookEchoTheme.accent(scheme).opacity(0.1) : BookEchoTheme.cardBg(scheme),
-                        in: RoundedRectangle(cornerRadius: 8)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(hiddenCount > 0 ? BookEchoTheme.accent(scheme).opacity(0.5) : BookEchoTheme.border(scheme), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
 
-            Spacer()
+                    filterPill(
+                        title: "有笔记的书 (\(booksWithNotes.count))",
+                        icon: "highlighter",
+                        iconColor: .orange,
+                        isSelected: filterMode == .hasNotes
+                    ) {
+                        filterMode = .hasNotes
+                    }
+
+                    filterPill(
+                        title: "重点书单 (\(pinnedBooks.count))",
+                        icon: "bookmark",
+                        iconColor: BookEchoTheme.accent(scheme),
+                        isSelected: filterMode == .pinned
+                    ) {
+                        filterMode = .pinned
+                    }
+                }
+                .padding(3)
+                .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(BookEchoTheme.border(scheme).opacity(0.7), lineWidth: 1))
+
+                if !appState.activeBooks.isEmpty {
+                    Button {
+                        showVisibilityModal = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 12))
+                            Text(hiddenCount > 0 ? "管理书架 (已隐藏 \(hiddenCount) 本)" : "管理书架")
+                                .font(.system(size: 12, weight: hiddenCount > 0 ? .medium : .regular))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(hiddenCount > 0 ? BookEchoTheme.accent(scheme) : BookEchoTheme.textMuted(scheme))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .fixedSize(horizontal: true, vertical: true)
+                        .background(
+                            hiddenCount > 0 ? BookEchoTheme.accent(scheme).opacity(0.1) : BookEchoTheme.cardBg(scheme),
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(hiddenCount > 0 ? BookEchoTheme.accent(scheme).opacity(0.5) : BookEchoTheme.border(scheme), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
 
             // 右侧排序切换
             HStack(spacing: 6) {
@@ -210,6 +212,8 @@ struct BookshelfView: View {
                 Text("排序方式:")
                     .font(.system(size: 12))
                     .foregroundStyle(BookEchoTheme.textMuted(scheme))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: true)
 
                 ForEach(BookshelfSortBy.allCases) { option in
                     let isSelected = sortBy == option
@@ -220,9 +224,11 @@ struct BookshelfView: View {
                     } label: {
                         Text(option.rawValue)
                             .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                            .lineLimit(1)
                             .foregroundStyle(isSelected ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
+                            .fixedSize(horizontal: true, vertical: true)
                             .background {
                                 if isSelected {
                                     RoundedRectangle(cornerRadius: 6)
@@ -261,9 +267,11 @@ struct BookshelfView: View {
                 Text(title)
                     .font(.system(size: 12, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
+                    .lineLimit(1)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
+            .fixedSize(horizontal: true, vertical: true)
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 6)

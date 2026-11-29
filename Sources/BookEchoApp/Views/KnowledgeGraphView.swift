@@ -67,7 +67,6 @@ struct KnowledgeGraphView: View {
     @State private var editingTag: String? = nil
     @State private var editingValue = ""
     @State private var pendingDeleteTag: String? = nil
-    @State private var isCopiedGlobal = false
     @State private var isCopiedDrawer = false
     @State private var copiedTopicTag: String? = nil
     @State private var tagFormNotice: String? = nil
@@ -170,7 +169,7 @@ struct KnowledgeGraphView: View {
     }
 
     private var gridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 320, maximum: 500), spacing: 16, alignment: .top)]
+        [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)]
     }
 
     var body: some View {
@@ -226,7 +225,7 @@ struct KnowledgeGraphView: View {
     // MARK: - 1. 顶部 Header 与控制栏
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
+            BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 10, expandTrailingWhenStacked: false) {
                 HStack(spacing: 12) {
                     Image(systemName: "point.3.connected.trianglepath.dotted")
                         .font(.system(size: 18))
@@ -240,10 +239,14 @@ struct KnowledgeGraphView: View {
                                 .font(BookEchoTheme.quoteFont(size: 18))
                                 .fontWeight(.bold)
                                 .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
 
                             Text("\(activeTags.count) 标签枢纽 · \(connectedUuids.count) 读书高亮节点互联")
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(BookEchoTheme.textMuted(scheme))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
                                 .background(BookEchoTheme.drawerBg(scheme), in: Capsule())
@@ -254,60 +257,44 @@ struct KnowledgeGraphView: View {
                     }
                 }
 
-                Spacer()
-
-                HStack(spacing: 8) {
-                    HStack(spacing: 2) {
-                        ForEach(ResonanceViewMode.allCases) { mode in
-                            let isSelected = viewMode == mode
-                            Button {
-                                withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
-                                    viewMode = mode
-                                }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: mode.systemImage)
-                                        .font(.system(size: 11.5))
-                                    Text(mode.rawValue)
-                                        .font(.system(size: 12, weight: .medium))
-                                }
-                                .foregroundStyle(isSelected ? .white : BookEchoTheme.textMuted(scheme))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background {
-                                    if isSelected {
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .fill(BookEchoTheme.accent(scheme))
-                                            .shadow(color: Color.black.opacity(0.06), radius: 1.5, y: 1)
-                                            .matchedGeometryEffect(id: "graphViewModeSlider", in: viewModeNamespace)
-                                    }
+                HStack(spacing: 2) {
+                    ForEach(ResonanceViewMode.allCases) { mode in
+                        let isSelected = viewMode == mode
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+                                viewMode = mode
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: mode.systemImage)
+                                    .font(.system(size: 11.5))
+                                Text(mode.rawValue)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(isSelected ? .white : BookEchoTheme.textMuted(scheme))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .fixedSize(horizontal: true, vertical: true)
+                            .background {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .fill(BookEchoTheme.accent(scheme))
+                                        .shadow(color: Color.black.opacity(0.06), radius: 1.5, y: 1)
+                                        .matchedGeometryEffect(id: "graphViewModeSlider", in: viewModeNamespace)
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .help(mode.helpText)
                         }
+                        .buttonStyle(.plain)
+                        .help(mode.helpText)
                     }
-                    .padding(2)
-                    .background(BookEchoTheme.sidebarBg(scheme), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
-
-                    BookEchoButton(
-                        title: isCopiedGlobal ? "已复制全网" : "导出 Markdown",
-                        systemImage: isCopiedGlobal ? "checkmark" : "doc.on.doc",
-                        iconColor: isCopiedGlobal ? Color(hex: "#10B981") : nil,
-                        variant: .secondary,
-                        horizontalPadding: 12,
-                        verticalPadding: 6,
-                        cornerRadius: 8,
-                        fontSize: 12
-                    ) {
-                        copyClusterMarkdown()
-                    }
-                    .help("一键复制当前筛选的所有高亮为 Markdown")
                 }
+                .padding(2)
+                .background(BookEchoTheme.sidebarBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
             }
 
-            HStack(spacing: 8) {
+            BookEchoFlowLayout(spacing: 8, lineSpacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal.decrease")
                         .font(.system(size: 11.5))
@@ -357,10 +344,12 @@ struct KnowledgeGraphView: View {
                             .font(.system(size: 11.5))
                         Text("仅看连接")
                             .font(.system(size: 12, weight: onlyConnected ? .medium : .regular))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(onlyConnected ? BookEchoTheme.accent(scheme) : BookEchoTheme.textMuted(scheme))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
+                    .fixedSize(horizontal: true, vertical: true)
                     .background(
                         onlyConnected ? BookEchoTheme.accent(scheme).opacity(0.1) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 8)
@@ -376,16 +365,17 @@ struct KnowledgeGraphView: View {
                 .buttonStyle(.plain)
                 .help("仅展示在多本书中打上相同标签产生共鸣的划线")
 
-                Spacer()
-
                 if let hoveredTag {
                     HStack(spacing: 6) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 12))
                         Text("正在高亮 #\(hoveredTag) 相关的全网思考")
                             .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(BookEchoTheme.accent(scheme))
+                    .padding(.vertical, 5)
+                    .fixedSize(horizontal: true, vertical: true)
                 }
             }
         }
@@ -1036,12 +1026,6 @@ struct KnowledgeGraphView: View {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
                 if copiedTopicTag == targetTag { copiedTopicTag = nil }
-            }
-        } else {
-            isCopiedGlobal = true
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                isCopiedGlobal = false
             }
         }
     }

@@ -11,12 +11,15 @@ struct ContentView: View {
 
         ZStack(alignment: .bottom) {
             HStack(spacing: 0) {
-                SidebarView()
-                    .frame(width: 240)
+                if !appState.isSidebarCollapsed {
+                    SidebarView()
+                        .frame(width: 240)
+                        .transition(.move(edge: .leading))
 
-                Rectangle()
-                    .fill(BookEchoTheme.border(scheme))
-                    .frame(width: 1)
+                    Rectangle()
+                        .fill(BookEchoTheme.border(scheme))
+                        .frame(width: 1)
+                }
 
                 VStack(spacing: 0) {
                     if appState.isDemoMode {
@@ -27,7 +30,23 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background(BookEchoTheme.paperBg(scheme))
+                .overlay(alignment: .topLeading) {
+                    if appState.isSidebarCollapsed {
+                        BookEchoHoverIconButton(
+                            systemImage: "sidebar.left",
+                            fontSize: 13,
+                            helpText: "展开侧边栏 (⌥⌘S)"
+                        ) {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                appState.isSidebarCollapsed = false
+                            }
+                        }
+                        .padding(.leading, 78)
+                        .padding(.top, 6)
+                    }
+                }
             }
+            .animation(.easeInOut(duration: 0.2), value: appState.isSidebarCollapsed)
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $state.showSettingsSheet) {
                 SettingsView(initialTab: appState.settingsInitialTab)
@@ -43,8 +62,8 @@ struct ContentView: View {
                     switch target {
                     case let .book(book):
                         appState.exportBookMarkdown(book: book, format: format)
-                    case .starredCollection:
-                        appState.exportStarredCollection(format: format)
+                    case let .collection(title, annotations):
+                        appState.exportCollectionMarkdown(title: title, annotations: annotations, format: format)
                     }
                 }
                 .preferredColorScheme(appState.themeMode.colorScheme)
@@ -107,8 +126,6 @@ struct ContentView: View {
             switch appState.currentTab {
             case .books:
                 BookshelfView()
-            case .starredNotes:
-                StarredNotesView()
             case .search:
                 GlobalSearchView()
             case .graph:

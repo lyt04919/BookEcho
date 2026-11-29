@@ -68,16 +68,7 @@ struct SidebarView: View {
                         }
 
                         navButton(
-                            title: "批注与星标",
-                            systemImage: "quote.bubble",
-                            iconColor: .purple,
-                            isSelected: appState.currentTab == .starredNotes && appState.selectedTag == nil
-                        ) {
-                            appState.selectTab(.starredNotes)
-                        }
-
-                        navButton(
-                            title: "全局搜索",
+                            title: "精选与检索",
                             systemImage: "magnifyingglass",
                             iconColor: .blue,
                             isSelected: appState.currentTab == .search && appState.selectedTag == nil
@@ -213,6 +204,15 @@ struct SidebarView: View {
                     .foregroundStyle(BookEchoTheme.textMuted(scheme))
             }
             Spacer()
+            BookEchoHoverIconButton(
+                systemImage: "sidebar.left",
+                fontSize: 13,
+                helpText: "收起侧边栏 (⌥⌘S)"
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    appState.isSidebarCollapsed = true
+                }
+            }
         }
         .padding(.horizontal, 6)
     }

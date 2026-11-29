@@ -87,8 +87,10 @@ struct BookDetailView: View {
                             .font(.system(size: 13))
                         Text("返回全部书架")
                             .font(.system(size: 13.5))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(BookEchoTheme.textMuted(scheme))
+                    .fixedSize(horizontal: true, vertical: true)
                 }
                 .buttonStyle(.plain)
 
@@ -103,10 +105,12 @@ struct BookDetailView: View {
                                 .font(.system(size: 12))
                             Text(isPinned ? "已在重点书单" : "加入重点书单")
                                 .font(.system(size: 12, weight: isPinned ? .medium : .regular))
+                                .lineLimit(1)
                         }
                         .foregroundStyle(isPinned ? BookEchoTheme.accent(scheme) : BookEchoTheme.textMuted(scheme))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
+                        .fixedSize(horizontal: true, vertical: true)
                         .background(
                             isPinned ? BookEchoTheme.accent(scheme).opacity(0.1) : BookEchoTheme.cardBg(scheme),
                             in: RoundedRectangle(cornerRadius: 8)
@@ -126,10 +130,12 @@ struct BookDetailView: View {
                                 .font(.system(size: 12))
                             Text("在 Apple Books 中阅读")
                                 .font(.system(size: 12))
+                                .lineLimit(1)
                         }
                         .foregroundStyle(BookEchoTheme.textMuted(scheme))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
+                        .fixedSize(horizontal: true, vertical: true)
                         .background(BookEchoTheme.cardBg(scheme), in: RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
                     }
@@ -143,10 +149,12 @@ struct BookDetailView: View {
                                 .font(.system(size: 12))
                             Text("导出 Markdown")
                                 .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
+                        .fixedSize(horizontal: true, vertical: true)
                         .background(BookEchoTheme.accent(scheme), in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
@@ -335,12 +343,13 @@ struct BookDetailView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
+        BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 10, expandTrailingWhenStacked: true) {
+            BookEchoFlowLayout(spacing: 8, lineSpacing: 8) {
                 Button {
                     selectedColor = nil
                 } label: {
                     Text("全部 (\(appState.bookAnnotations.count))")
+                        .lineLimit(1)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(selectedColor == nil ? .white : BookEchoTheme.textMuted(scheme))
                         .padding(.horizontal, 12)
@@ -349,6 +358,7 @@ struct BookDetailView: View {
                             selectedColor == nil ? BookEchoTheme.accent(scheme) : BookEchoTheme.drawerBg(scheme),
                             in: RoundedRectangle(cornerRadius: 8)
                         )
+                        .fixedSize(horizontal: true, vertical: true)
                 }
                 .buttonStyle(.plain)
 
@@ -362,7 +372,9 @@ struct BookDetailView: View {
                                 .fill(Color(hex: item.config.hexColor))
                                 .frame(width: 9, height: 9)
                             Text(item.config.label)
+                                .lineLimit(1)
                             Text("(\(item.count))")
+                                .lineLimit(1)
                                 .opacity(0.7)
                         }
                         .font(.system(size: 12, weight: .medium))
@@ -374,6 +386,7 @@ struct BookDetailView: View {
                             RoundedRectangle(cornerRadius: 8)
                                 .stroke(isSel ? BookEchoTheme.border(scheme) : Color.clear, lineWidth: 1)
                         )
+                        .fixedSize(horizontal: true, vertical: true)
                     }
                     .buttonStyle(.plain)
                 }
@@ -385,11 +398,13 @@ struct BookDetailView: View {
                         Image(systemName: "paintpalette")
                             .font(.system(size: 11.5))
                         Text("编辑语义")
+                            .lineLimit(1)
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(BookEchoTheme.textMuted(scheme))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
+                    .fixedSize(horizontal: true, vertical: true)
                 }
                 .buttonStyle(.plain)
                 .help("自定义高亮颜色代表的含义")
@@ -402,12 +417,14 @@ struct BookDetailView: View {
                             Image(systemName: "text.bubble")
                                 .font(.system(size: 11.5))
                             Text("有批注 (\(notesCount))")
+                                .lineLimit(1)
                         }
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(onlyNotes ? .white : BookEchoTheme.textMuted(scheme))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(onlyNotes ? Color.blue : BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+                        .fixedSize(horizontal: true, vertical: true)
                     }
                     .buttonStyle(.plain)
                 }
@@ -420,18 +437,18 @@ struct BookDetailView: View {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 11.5))
                             Text("星标 (\(starredCount))")
+                                .lineLimit(1)
                         }
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(onlyStarred ? .white : BookEchoTheme.textMuted(scheme))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(onlyStarred ? Color.orange : BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+                        .fixedSize(horizontal: true, vertical: true)
                     }
                     .buttonStyle(.plain)
                 }
             }
-
-            Spacer()
 
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -440,7 +457,7 @@ struct BookDetailView: View {
                 TextField("在本书中检索句子与想法...", text: $searchKeyword)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
-                    .frame(width: 175)
+                    .frame(minWidth: 175, idealWidth: 195, maxWidth: .infinity)
                 if isAnyFilterActive {
                     Button {
                         selectedColor = nil

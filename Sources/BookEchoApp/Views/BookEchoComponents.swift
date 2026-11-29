@@ -47,6 +47,73 @@ struct BookEchoFlowLayout: Layout {
     }
 }
 
+/// 通用双子视图自适应布局：宽屏时左右两端对齐，窄屏时自动上下换行且保持子视图标识稳定（不丢失输入焦点或打断动画）
+struct BookEchoAdaptiveRowLayout: Layout {
+    var horizontalSpacing: CGFloat = 12
+    var verticalSpacing: CGFloat = 10
+    var expandTrailingWhenStacked: Bool = false
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        if subviews.count == 1 {
+            return subviews[0].sizeThatFits(proposal)
+        }
+
+        let maxWidth = proposal.width ?? .infinity
+        let leadingIdeal = subviews[0].sizeThatFits(.unspecified)
+        let trailingIdeal = subviews[1].sizeThatFits(.unspecified)
+
+        if leadingIdeal.width + horizontalSpacing + trailingIdeal.width <= maxWidth {
+            let finalWidth = maxWidth.isFinite ? maxWidth : (leadingIdeal.width + horizontalSpacing + trailingIdeal.width)
+            return CGSize(width: finalWidth, height: max(leadingIdeal.height, trailingIdeal.height))
+        }
+
+        let leadingSize = subviews[0].sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        let trailingSize = expandTrailingWhenStacked
+            ? subviews[1].sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            : trailingIdeal
+        return CGSize(width: maxWidth, height: leadingSize.height + verticalSpacing + trailingSize.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        if subviews.count == 1 {
+            subviews[0].place(at: bounds.origin, proposal: proposal)
+            return
+        }
+
+        let leadingIdeal = subviews[0].sizeThatFits(.unspecified)
+        let trailingIdeal = subviews[1].sizeThatFits(.unspecified)
+
+        if leadingIdeal.width + horizontalSpacing + trailingIdeal.width <= bounds.width {
+            let rowHeight = max(leadingIdeal.height, trailingIdeal.height)
+            subviews[0].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + (rowHeight - leadingIdeal.height) / 2),
+                proposal: ProposedViewSize(leadingIdeal)
+            )
+            subviews[1].place(
+                at: CGPoint(x: bounds.maxX - trailingIdeal.width, y: bounds.minY + (rowHeight - trailingIdeal.height) / 2),
+                proposal: ProposedViewSize(trailingIdeal)
+            )
+        } else {
+            let leadingSize = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let trailingSize = expandTrailingWhenStacked
+                ? subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                : trailingIdeal
+            subviews[0].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY),
+                proposal: ProposedViewSize(width: bounds.width, height: leadingSize.height)
+            )
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + leadingSize.height + verticalSpacing),
+                proposal: expandTrailingWhenStacked
+                    ? ProposedViewSize(width: bounds.width, height: trailingSize.height)
+                    : ProposedViewSize(trailingIdeal)
+            )
+        }
+    }
+}
+
 /// 统一下拉选择器选项模型（对齐 Electron `CustomSelect.tsx`）
 struct BookEchoSelectOption: Identifiable, Hashable {
     var id: String { value }
@@ -285,9 +352,11 @@ struct BookEchoButton: View {
                 Text(title)
                     .font(.system(size: fontSize, weight: variant == .primary ? .medium : .medium))
                     .foregroundStyle(resolvedTextColor)
+                    .lineLimit(1)
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
+            .fixedSize(horizontal: true, vertical: true)
             .background(resolvedBg, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)

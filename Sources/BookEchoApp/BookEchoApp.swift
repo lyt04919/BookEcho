@@ -29,12 +29,21 @@ struct BookEchoApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
-                Button("全局搜索") {
+                Button("精选与检索") {
                     appState.selectedBook = nil
                     appState.selectedTag = nil
                     appState.currentTab = .search
                 }
                 .keyboardShortcut("k", modifiers: .command)
+
+                Divider()
+
+                Button(appState.isSidebarCollapsed ? "展开侧边栏" : "收起侧边栏") {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        appState.isSidebarCollapsed.toggle()
+                    }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
             }
         }
     }

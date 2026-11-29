@@ -170,7 +170,12 @@ struct HighlightCardView: View {
             }
         }
         .frame(height: fixedHeight ? 264 : nil)
-        .background(BookEchoTheme.cardBg(scheme))
+        .background {
+            BookEchoTheme.cardBg(scheme)
+            if annotation.isStarred {
+                Color.orange.opacity(scheme == .dark ? 0.045 : 0.035)
+            }
+        }
         .overlay(alignment: .leading) {
             Rectangle()
                 .fill(color)
@@ -179,7 +184,12 @@ struct HighlightCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(BookEchoTheme.border(scheme), lineWidth: 1)
+                .stroke(
+                    annotation.isStarred
+                        ? Color.orange.opacity(scheme == .dark ? 0.45 : 0.42)
+                        : BookEchoTheme.border(scheme),
+                    lineWidth: annotation.isStarred ? 1.2 : 1
+                )
         )
         .shadow(
             color: isCardHovered
@@ -243,6 +253,21 @@ struct HighlightCardView: View {
             }
             .buttonStyle(.plain)
             .help("点击自定义此颜色代表的含义与配色")
+
+            if annotation.isStarred {
+                HStack(spacing: 3) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 9.5))
+                    Text("星标")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .fixedSize(horizontal: true, vertical: true)
+                .background(Color.orange.opacity(scheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 5))
+            }
 
             Text(Self.formatDate(annotation.creationDateMs))
                 .font(.system(size: 11))

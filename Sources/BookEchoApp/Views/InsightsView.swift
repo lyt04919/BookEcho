@@ -155,7 +155,7 @@ struct InsightsView: View {
 
         VStack(spacing: 0) {
             // 顶部固定横幅
-            HStack(alignment: .bottom) {
+            BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 10, expandTrailingWhenStacked: false) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
                         Image(systemName: "chart.bar.xaxis")
@@ -170,16 +170,17 @@ struct InsightsView: View {
                         .font(.system(size: 13.5))
                         .foregroundStyle(BookEchoTheme.textMuted(scheme))
                 }
-                Spacer()
                 if !hiddenSet.isEmpty {
                     Button {
                         excludeHiddenBooks.toggle()
                     } label: {
                         Text(excludeHiddenBooks ? "统计口径：仅可见书架（已排除 \(hiddenSet.count) 本）" : "统计口径：全部藏书（含隐藏）")
                             .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
                             .foregroundStyle(BookEchoTheme.textMuted(scheme))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
+                            .fixedSize(horizontal: true, vertical: true)
                             .background(BookEchoTheme.cardBg(scheme), in: RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
                     }
@@ -194,12 +195,13 @@ struct InsightsView: View {
 
             GeometryReader { geo in
                 let isWideSplit = geo.size.width >= 1120
+                let isCompactColumns = geo.size.width < 760
                 let drawerWidth = min(max(320, geo.size.width * 0.30), 420)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
                         // 1. 5 列核心指标卡
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 5), spacing: 14) {
+                        HStack(alignment: .top, spacing: 12) {
                             kpiCard(
                                 title: "总藏书量",
                                 icon: "book",
@@ -242,13 +244,14 @@ struct InsightsView: View {
                                 sub: "累计活跃 \(streaks.activeDays) 天"
                             )
                         }
+                        .fixedSize(horizontal: false, vertical: true)
 
                         // 1.5 + 2 + 2.5：宽屏采用 7:3 日程分栏（左 70% 时长与热力图，右 30% 常驻当日阅读回溯时间轴），窄屏自动上下堆叠
                         if isWideSplit {
                             HStack(alignment: .top, spacing: 22) {
                                 VStack(alignment: .leading, spacing: 24) {
                                     if let stats = readingStats, stats.available {
-                                        readingDurationCard(stats: stats, agg: agg)
+                                        readingDurationCard(stats: stats, agg: agg, isCompact: false)
                                     }
                                     heatmapCard(agg: agg)
                                 }
@@ -263,25 +266,39 @@ struct InsightsView: View {
                             }
                         } else {
                             if let stats = readingStats, stats.available {
-                                readingDurationCard(stats: stats, agg: agg)
+                                readingDurationCard(stats: stats, agg: agg, isCompact: isCompactColumns)
                             }
                             heatmapCard(agg: agg)
                             dailyReviewPanel(agg: agg, fixedHeight: 280, isCompactSidebar: false)
                         }
 
                         // 3. 阅读生物钟 & 每周阅读节律
-                        HStack(alignment: .top, spacing: 20) {
-                            hourlyRhythmCard
-                            weekdayRhythmCard
+                        if isCompactColumns {
+                            VStack(alignment: .leading, spacing: 18) {
+                                hourlyRhythmCard
+                                weekdayRhythmCard
+                            }
+                        } else {
+                            HStack(alignment: .top, spacing: 20) {
+                                hourlyRhythmCard
+                                weekdayRhythmCard
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
 
                         // 4. Top 5 重点精读书籍 & 6 色语义分布
-                        HStack(alignment: .top, spacing: 20) {
-                            topBooksCard(booksWithNotes: booksWithNotes)
-                            colorBreakdownCard(totalHighlights: totalHighlights)
+                        if isCompactColumns {
+                            VStack(alignment: .leading, spacing: 18) {
+                                topBooksCard(booksWithNotes: booksWithNotes)
+                                colorBreakdownCard(totalHighlights: totalHighlights)
+                            }
+                        } else {
+                            HStack(alignment: .top, spacing: 20) {
+                                topBooksCard(booksWithNotes: booksWithNotes)
+                                colorBreakdownCard(totalHighlights: totalHighlights)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
 
                         // 5. 高频思考主题标签 & 常读知识领域分布
                         tagsAndGenresRow(booksWithNotes: booksWithNotes)
@@ -303,10 +320,12 @@ struct InsightsView: View {
         subColor: Color? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 4) {
                 Text(title)
                     .font(.system(size: 12))
                     .foregroundStyle(BookEchoTheme.textMuted(scheme))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                 Spacer()
                 Image(systemName: icon)
                     .font(.system(size: 13))
@@ -318,18 +337,21 @@ struct InsightsView: View {
                     .fontWeight(.bold)
                     .monospacedDigit()
                     .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Text(unit)
                     .font(.system(size: 12))
                     .foregroundStyle(BookEchoTheme.textMuted(scheme))
             }
+            Spacer(minLength: 0)
             Text(sub)
                 .font(.system(size: 11, weight: subColor != nil ? .medium : .regular))
                 .monospacedDigit()
                 .foregroundStyle(subColor ?? BookEchoTheme.textMuted(scheme).opacity(0.85))
                 .lineLimit(1)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(BookEchoTheme.cardBg(scheme), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
         .shadow(color: Color.black.opacity(scheme == .dark ? 0.16 : 0.04), radius: 2, y: 1)
@@ -338,7 +360,8 @@ struct InsightsView: View {
     // MARK: - 1.5 Apple Books 每日阅读时长卡片
     private func readingDurationCard(
         stats: AppleBooksReadingStats,
-        agg: (dateMap: [String: [AnnotationItem]], dateCounts: [String: Int], years: [String], monthCurrent: Int, monthPrev: Int)
+        agg: (dateMap: [String: [AnnotationItem]], dateCounts: [String: Int], years: [String], monthCurrent: Int, monthPrev: Int),
+        isCompact: Bool = false
     ) -> some View {
         let selectedDayStat = selectedDate.flatMap { readingTimeMap[$0] }
         let focusSec = selectedDate != nil ? (selectedDayStat?.readingTimeSec ?? 0) : stats.todayReadingSec
@@ -353,22 +376,29 @@ struct InsightsView: View {
         let recentDays = Array(stats.dailyHistory.suffix(14))
 
         return VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "timer")
-                        .foregroundStyle(BookEchoTheme.accent(scheme))
-                    Text("Apple Books 每日阅读时长与目标")
-                        .font(BookEchoTheme.quoteFont(size: 16))
-                        .fontWeight(.bold)
-                        .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+            BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 8, expandTrailingWhenStacked: false) {
+                BookEchoFlowLayout(spacing: 8, lineSpacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer")
+                            .foregroundStyle(BookEchoTheme.accent(scheme))
+                        Text("Apple Books 每日阅读时长与目标")
+                            .font(BookEchoTheme.quoteFont(size: 16))
+                            .fontWeight(.bold)
+                            .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+                            .lineLimit(1)
+                    }
+                    .fixedSize(horizontal: true, vertical: true)
+
                     Text("同步自 Apple Books 统计")
                         .font(.system(size: 11))
+                        .lineLimit(1)
                         .foregroundStyle(BookEchoTheme.textMuted(scheme))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
+                        .fixedSize(horizontal: true, vertical: true)
                         .background(BookEchoTheme.drawerBg(scheme), in: Capsule())
                 }
-                Spacer()
+
                 if stats.yearlyBooksFinishedGoal > 0 {
                     HStack(spacing: 5) {
                         Image(systemName: "target")
@@ -376,14 +406,62 @@ struct InsightsView: View {
                             .foregroundStyle(.orange)
                         Text("年度完书目标：\(stats.currentYearBooksFinished) / \(stats.yearlyBooksFinishedGoal) 本")
                             .font(.system(size: 12))
+                            .lineLimit(1)
                             .foregroundStyle(BookEchoTheme.textMuted(scheme))
                     }
+                    .fixedSize(horizontal: true, vertical: true)
                 }
             }
 
-            HStack(alignment: .top, spacing: 22) {
-                // 左栏：聚焦进度 + 2 格统计
-                VStack(spacing: 12) {
+            Group {
+                if isCompact {
+                    VStack(alignment: .leading, spacing: 18) {
+                        readingDurationLeftColumn(
+                            stats: stats,
+                            focusSec: focusSec,
+                            focusGoal: focusGoal,
+                            focusPct: focusPct,
+                            focusMet: focusMet,
+                            todayAnnos: todayAnnos,
+                            selectedAnnos: selectedAnnos,
+                            isCompact: true
+                        )
+                        readingDurationChartColumn(recentDays: recentDays, stats: stats, selectedDayStat: selectedDayStat)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 22) {
+                        readingDurationLeftColumn(
+                            stats: stats,
+                            focusSec: focusSec,
+                            focusGoal: focusGoal,
+                            focusPct: focusPct,
+                            focusMet: focusMet,
+                            todayAnnos: todayAnnos,
+                            selectedAnnos: selectedAnnos,
+                            isCompact: false
+                        )
+                        readingDurationChartColumn(recentDays: recentDays, stats: stats, selectedDayStat: selectedDayStat)
+                    }
+                }
+            }
+        }
+        .padding(22)
+        .background(BookEchoTheme.cardBg(scheme), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
+        .shadow(color: Color.black.opacity(scheme == .dark ? 0.16 : 0.04), radius: 2, y: 1)
+    }
+
+    private func readingDurationLeftColumn(
+        stats: AppleBooksReadingStats,
+        focusSec: Int,
+        focusGoal: Int,
+        focusPct: Int,
+        focusMet: Bool,
+        todayAnnos: Int,
+        selectedAnnos: Int,
+        isCompact: Bool
+    ) -> some View {
+        VStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text(selectedDate != nil ? "\(selectedDate!) 阅读时长" : "今日阅读进度")
@@ -490,8 +568,14 @@ struct InsightsView: View {
                         .background(BookEchoTheme.drawerBg(scheme).opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
-                .frame(maxWidth: 380)
+                .frame(maxWidth: isCompact ? .infinity : 380)
+    }
 
+    private func readingDurationChartColumn(
+        recentDays: [DailyReadingStat],
+        stats: AppleBooksReadingStats,
+        selectedDayStat: DailyReadingStat?
+    ) -> some View {
                 // 右栏：近 14 日阅读时长柱状图
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -532,6 +616,8 @@ struct InsightsView: View {
                                         Text(barLabel)
                                             .font(.system(size: 9.5, weight: isSel ? .semibold : .regular, design: .monospaced))
                                             .foregroundStyle(isSel ? BookEchoTheme.accent(scheme) : BookEchoTheme.textMuted(scheme))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
                                         RoundedRectangle(cornerRadius: 4)
                                             .fill(day.goalMet ? Color(hex: "#10B981").opacity(0.82) : BookEchoTheme.accent(scheme).opacity(0.68))
                                             .frame(maxWidth: 26)
@@ -562,12 +648,6 @@ struct InsightsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(22)
-        .background(BookEchoTheme.cardBg(scheme), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(BookEchoTheme.border(scheme), lineWidth: 1))
-        .shadow(color: Color.black.opacity(scheme == .dark ? 0.16 : 0.04), radius: 2, y: 1)
     }
 
     // MARK: - 2. 52 周热力图卡片
@@ -595,67 +675,75 @@ struct InsightsView: View {
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar")
-                        .foregroundStyle(BookEchoTheme.accent(scheme))
-                    Text("思考活跃度热力图")
-                        .font(BookEchoTheme.quoteFont(size: 16))
-                        .fontWeight(.bold)
-                        .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+            BookEchoAdaptiveRowLayout(horizontalSpacing: 12, verticalSpacing: 10, expandTrailingWhenStacked: false) {
+                BookEchoFlowLayout(spacing: 8, lineSpacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "calendar")
+                            .foregroundStyle(BookEchoTheme.accent(scheme))
+                        Text("思考活跃度热力图")
+                            .font(BookEchoTheme.quoteFont(size: 16))
+                            .fontWeight(.bold)
+                            .foregroundStyle(BookEchoTheme.textPrimary(scheme))
+                            .lineLimit(1)
+                    }
+                    .fixedSize(horizontal: true, vertical: true)
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "flame.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                        Text("活跃 \(streaks.activeDays) 天 · 最长连读 \(streaks.longest) 天\(streaks.current > 0 ? " · 当前连读 \(streaks.current) 天" : "")")
+                            .font(.system(size: 11))
+                            .lineLimit(1)
+                            .foregroundStyle(BookEchoTheme.textMuted(scheme))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .background(BookEchoTheme.drawerBg(scheme), in: Capsule())
                 }
 
-                HStack(spacing: 6) {
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                    Text("活跃 \(streaks.activeDays) 天 · 最长连读 \(streaks.longest) 天\(streaks.current > 0 ? " · 当前连读 \(streaks.current) 天" : "")")
-                        .font(.system(size: 11))
-                        .foregroundStyle(BookEchoTheme.textMuted(scheme))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(BookEchoTheme.drawerBg(scheme), in: Capsule())
-
-                Spacer()
-
-                if let stats = readingStats, stats.available, !stats.dailyHistory.isEmpty {
-                    HStack(spacing: 2) {
-                        ForEach(HeatmapMode.allCases, id: \.self) { mode in
-                            let isSel = effectiveHeatmapMode == mode
-                            Button {
-                                withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
-                                    heatmapMode = mode
-                                }
-                            } label: {
-                                Text(mode.rawValue)
-                                    .font(.system(size: 11.5, weight: isSel ? .medium : .regular))
-                                    .foregroundStyle(isSel ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 4)
-                                    .background {
-                                        if isSel {
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .fill(BookEchoTheme.cardBg(scheme))
-                                                .matchedGeometryEffect(id: "heatmapModeSlider", in: heatmapModeNamespace)
-                                        }
+                BookEchoFlowLayout(spacing: 8, lineSpacing: 6) {
+                    if let stats = readingStats, stats.available, !stats.dailyHistory.isEmpty {
+                        HStack(spacing: 2) {
+                            ForEach(HeatmapMode.allCases, id: \.self) { mode in
+                                let isSel = effectiveHeatmapMode == mode
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+                                        heatmapMode = mode
                                     }
+                                } label: {
+                                    Text(mode.rawValue)
+                                        .font(.system(size: 11.5, weight: isSel ? .medium : .regular))
+                                        .lineLimit(1)
+                                        .foregroundStyle(isSel ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .fixedSize(horizontal: true, vertical: true)
+                                        .background {
+                                            if isSel {
+                                                RoundedRectangle(cornerRadius: 6)
+                                                    .fill(BookEchoTheme.cardBg(scheme))
+                                                    .matchedGeometryEffect(id: "heatmapModeSlider", in: heatmapModeNamespace)
+                                            }
+                                        }
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(3)
+                        .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    HStack(spacing: 2) {
+                        rangeButton(title: "近一年", key: "rolling_year")
+                        ForEach(agg.years.prefix(4), id: \.self) { yr in
+                            rangeButton(title: yr, key: yr)
                         }
                     }
                     .padding(3)
                     .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
                 }
-
-                HStack(spacing: 2) {
-                    rangeButton(title: "近一年", key: "rolling_year")
-                    ForEach(agg.years.prefix(4), id: \.self) { yr in
-                        rangeButton(title: yr, key: yr)
-                    }
-                }
-                .padding(3)
-                .background(BookEchoTheme.drawerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
             }
 
             // 52 周 × 7 天矩阵
@@ -783,9 +871,11 @@ struct InsightsView: View {
         } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: isSel ? .medium : .regular))
+                .lineLimit(1)
                 .foregroundStyle(isSel ? BookEchoTheme.textPrimary(scheme) : BookEchoTheme.textMuted(scheme))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
+                .fixedSize(horizontal: true, vertical: true)
                 .background {
                     if isSel {
                         RoundedRectangle(cornerRadius: 6)
